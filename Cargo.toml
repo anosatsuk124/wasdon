@@ -21,31 +21,20 @@ path = "src/bin/translator/main.rs"
 
 [workspace]
 resolver = "2"
-members = [
-  "fuzz",
-]
+members = ["fuzz"]
 
 [workspace.dependencies]
-anyhow = { version = "1.0.71", default-features = false }
-proc-macro2 = "1.0.58"
-quote = "1.0.27"
-syn = "2.0.16"
-wasmparser = { package = "wasmparser-nostd", version = "0.100.1", default-features = false }
-log = "0.4.17"
-env_logger = "0.10.0"
-hashbrown = "0.13.2"
+anyhow = { version = "1.0.86", default-features = false }
+log = "0.4.21"
+env_logger = "0.11.3"
+thiserror = "1.0.61"
+wast = "211.0.1"
 
 [features]
 default = []
-std = ["wasmparser/std", "dep:env_logger"]
 
 [dependencies]
 anyhow = { workspace = true }
-proc-macro2 = { workspace = true }
-quote = { workspace = true }
-syn = { workspace = true }
-wasmparser = { workspace = true }
 log = { workspace = true }
-env_logger = { workspace = true, optional = true }
-hashbrown = { workspace = true }
-
+env_logger = { workspace = true }
+thiserror = { workspace = true }
