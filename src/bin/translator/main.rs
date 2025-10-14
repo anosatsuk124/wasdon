@@ -73,9 +73,10 @@ fn main() -> anyhow::Result<()> {
 
         log::info!("{:?}", &parsed_data);
 
-        let uasm: Uasm = parsed_data.try_into()?;
+        // Use the new API to get both Uasm and imports
+        let (uasm, imports) = wasdon::core::wasm2uasm::translate_with_imports(&parsed_data)?;
 
-        log::info!("Uasm generated");
+        log::info!("Uasm generated with {} imports", imports.len());
 
         let uasm_string = uasm.to_string();
 
@@ -91,7 +92,7 @@ fn main() -> anyhow::Result<()> {
             println!("{}", uasm_string);
         }
 
-        Ok::<_, anyhow::Error>(())
+        Ok::<_, anyhow::Error>(imports)
     })();
 
     // Record timing
@@ -100,13 +101,26 @@ fn main() -> anyhow::Result<()> {
 
     // Create compatibility report
     let mut report = match result {
-        Ok(_) => {
+        Ok(imports) => {
             translation_run.mark_success();
             let mut report = CompatibilityReport::new(ReportStatus::Success, elapsed_ms);
+
             // Add output path to the report if specified
             if let Some(path) = &output_path {
                 report.add_output("uasm".to_string(), path.display().to_string());
             }
+
+            // Process imports for WASI detection and reporting
+            for (module_name, function_name) in imports {
+                // Add to imports summary
+                report.add_import(module_name.clone(), function_name.clone());
+
+                // Detect WASI imports
+                if module_name.starts_with("wasi_") || module_name == "wasi" {
+                    report.add_wasi_import(format!("{}::{}", module_name, function_name));
+                }
+            }
+
             report
         }
         Err(e) => {

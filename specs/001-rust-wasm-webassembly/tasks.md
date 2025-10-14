@@ -60,16 +60,16 @@
 
 ### Tests for User Story 2 (write first; ensure they fail before implementation)
 
-- [ ] T017 [P] [US2] Add `wasm/unsupported_bulk_memory.wat` and compiled `wasm/unsupported_bulk_memory.wasm` exercising bulk-memory operators.
-- [ ] T018 [P] [US2] Add failing integration test `tests/integration/translator_bulk_memory_failure.rs` asserting exit code `2` and diagnostic contents.
-- [ ] T019 [P] [US2] Add unit coverage in `src/core/compatibility.rs` validating `unsupported_features` rendering and mitigation messaging.
+- [X] T017 [P] [US2] Add `wasm/unsupported_bulk_memory.wat` and compiled `wasm/unsupported_bulk_memory.wasm` exercising bulk-memory operators.
+- [X] T018 [P] [US2] Add failing integration test `tests/translator_bulk_memory_failure.rs` asserting exit code `2` and diagnostic contents.
+- [X] T019 [P] [US2] Add unit coverage in `src/core/compatibility.rs` validating `unsupported_features` rendering and mitigation messaging.
 
 ### Implementation for User Story 2
 
-- [ ] T020 [US2] Detect bulk-memory and other unsupported operators in `src/core/wasm2uasm.rs`, pushing structured diagnostics into the `CompatibilityReport`.
-- [ ] T021 [US2] Update `src/bin/translator/main.rs` to map validation failures to exit code `2` and print diagnostics to stderr.
-- [ ] T022 [US2] Extend `src/core/translation_run.rs` to distinguish `validation_failure` versus `internal_error` statuses and align exit codes.
-- [ ] T023 [P] [US2] Document diagnostic catalog and mitigation guidance in `docs/diagnostics.md`.
+- [X] T020 [US2] Detect bulk-memory and other unsupported operators in `src/core/wasm2uasm.rs`, pushing structured diagnostics into the `CompatibilityReport`.
+- [X] T021 [US2] Update `src/bin/translator/main.rs` to map validation failures to exit code `2` and print diagnostics to stderr.
+- [X] T022 [US2] Extend `src/core/translation_run.rs` to distinguish `validation_failure` versus `internal_error` statuses and align exit codes.
+- [X] T023 [P] [US2] Document diagnostic catalog and mitigation guidance in `docs/diagnostics.md`.
 
 **Checkpoint**: User Story 2 complete – unsupported features emit actionable diagnostics with exit code `2`.
 
@@ -82,15 +82,15 @@
 
 ### Tests for User Story 3 (write first; ensure they fail before implementation)
 
-- [ ] T024 [P] [US3] Add `wasm/wasi_preview1_stub.wat` and compiled `wasm/wasi_preview1_stub.wasm` highlighting WASI imports.
-- [ ] T025 [P] [US3] Add integration test `tests/integration/translator_wasi_report.rs` asserting the compatibility report lists detected WASI imports.
-- [ ] T026 [P] [US3] Extend unit tests in `src/core/compatibility.rs` to cover WASI import detection and reporting.
+- [X] T024 [P] [US3] Add `wasm/wasi_preview1_stub.wat` and compiled `wasm/wasi_preview1_stub.wasm` highlighting WASI imports.
+- [X] T025 [P] [US3] Add integration test `tests/translator_wasi_report.rs` asserting the compatibility report lists detected WASI imports.
+- [X] T026 [P] [US3] Extend unit tests in `src/core/compatibility.rs` to cover WASI import detection and reporting.
 
 ### Implementation for User Story 3
 
-- [ ] T027 [US3] Update `src/wasm/parser.rs` to expose import module/function metadata necessary for WASI detection.
-- [ ] T028 [US3] Implement WASI detection logic in `src/core/compatibility.rs` and ensure the CLI prints the compatibility summary for every run.
-- [ ] T029 [P] [US3] Create `docs/wasi-roadmap.md` summarizing detected imports and outlining follow-up actions for future WASI support.
+- [X] T027 [US3] Update `src/wasm/parser.rs` to expose import module/function metadata necessary for WASI detection.
+- [X] T028 [US3] Implement WASI detection logic in `src/core/compatibility.rs` and ensure the CLI prints the compatibility summary for every run.
+- [X] T029 [P] [US3] Create `docs/wasi-roadmap.md` summarizing detected imports and outlining follow-up actions for future WASI support.
 
 **Checkpoint**: User Story 3 complete – compatibility reports flag WASI dependencies and exit gracefully.
 
@@ -100,9 +100,9 @@
 
 **Purpose**: Improvements that affect multiple user stories
 
-- [ ] T030 [Polish] Refresh `docs/perf/baseline.md` with post-change timings for `linear_memory.wat` and `core_alloc_minimal.wasm`, confirming ≤10% regression.
-- [ ] T031 [Polish] Validate `specs/001-rust-wasm-webassembly/quickstart.md` commands end-to-end and capture results in `docs/runbook/verification.md`.
-- [ ] T032 [Polish] Document final `cargo fmt`, `cargo clippy`, and `cargo test --workspace --all-features` validation in `docs/release-checklist.md`.
+- [X] T030 [Polish] Refresh `docs/perf/baseline.md` with post-change timings for `linear_memory.wat` and `core_alloc_minimal.wasm`, confirming ≤10% regression.
+- [X] T031 [Polish] Validate `specs/001-rust-wasm-webassembly/quickstart.md` commands end-to-end and capture results in `docs/runbook/verification.md`.
+- [X] T032 [Polish] Document final `cargo fmt`, `cargo clippy`, and `cargo test --workspace --all-features` validation in `docs/release-checklist.md`.
 
 ---
 
@@ -126,4 +126,3 @@
 2. Layer diagnostics from Phase 4 to keep failures actionable without regressing the MVP.  
 3. Add WASI detection in Phase 5 to future-proof the translator while maintaining independent testability.  
 4. Close with Phase 6 polish tasks, re-running performance measurements and repository-wide quality gates before release.
-

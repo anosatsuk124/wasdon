@@ -66,7 +66,8 @@ struct WasmTranslationState {
     memory_pages: Option<u32>,
     exports: Vec<(String, u32)>, // (export_name, function_index)
     function_count: usize,
-    function_order: Vec<String>, // Track the order of function labels
+    function_order: Vec<String>,    // Track the order of function labels
+    imports: Vec<(String, String)>, // (module_name, function_name)
 }
 
 impl WasmTranslationState {
@@ -74,7 +75,7 @@ impl WasmTranslationState {
         Self::default()
     }
 
-    fn finalize(self) -> anyhow::Result<Uasm> {
+    fn finalize(self) -> anyhow::Result<(Uasm, Vec<(String, String)>)> {
         // _start function should already be added as the first function
         let code_section = if !self.exports.is_empty() {
             UasmCodeSection::Export(self.code)
@@ -82,7 +83,23 @@ impl WasmTranslationState {
             UasmCodeSection::NoExport(self.code)
         };
 
-        Ok(Uasm::new(Some(self.data_section), Some(code_section)))
+        let uasm = Uasm::new(Some(self.data_section), Some(code_section));
+        Ok((uasm, self.imports))
+    }
+
+    fn process_import_section(
+        &mut self,
+        import_section: &wasmparser::SectionLimited<'_, wasmparser::Import>,
+    ) -> anyhow::Result<()> {
+        for import in import_section.clone().into_iter() {
+            let import =
+                import.map_err(|e| anyhow::anyhow!("Failed to parse import section: {}", e))?;
+
+            // Record all imports for compatibility reporting
+            self.imports
+                .push((import.module.to_string(), import.name.to_string()));
+        }
+        Ok(())
     }
 
     fn process_memory_section(
@@ -396,8 +413,64 @@ impl WasmTranslationState {
             Operator::End => {
                 // End of function/block - implicit
             }
+            // Bulk memory operations (unsupported in Udon)
+            Operator::MemoryFill { .. } => {
+                bail!(
+                    "Unsupported WebAssembly feature: memory.fill (bulk-memory extension). \
+                     This operation is not supported in Udon assembly. \
+                     Mitigation: Recompile your WebAssembly module without the bulk-memory proposal enabled."
+                );
+            }
+            Operator::MemoryCopy { .. } => {
+                bail!(
+                    "Unsupported WebAssembly feature: memory.copy (bulk-memory extension). \
+                     This operation is not supported in Udon assembly. \
+                     Mitigation: Recompile your WebAssembly module without the bulk-memory proposal enabled."
+                );
+            }
+            Operator::MemoryInit { .. } => {
+                bail!(
+                    "Unsupported WebAssembly feature: memory.init (bulk-memory extension). \
+                     This operation is not supported in Udon assembly. \
+                     Mitigation: Recompile your WebAssembly module without the bulk-memory proposal enabled."
+                );
+            }
+            Operator::DataDrop { .. } => {
+                bail!(
+                    "Unsupported WebAssembly feature: data.drop (bulk-memory extension). \
+                     This operation is not supported in Udon assembly. \
+                     Mitigation: Recompile your WebAssembly module without the bulk-memory proposal enabled."
+                );
+            }
+            Operator::TableCopy { .. } => {
+                bail!(
+                    "Unsupported WebAssembly feature: table.copy (bulk-memory extension). \
+                     This operation is not supported in Udon assembly. \
+                     Mitigation: Recompile your WebAssembly module without the bulk-memory proposal enabled."
+                );
+            }
+            Operator::TableInit { .. } => {
+                bail!(
+                    "Unsupported WebAssembly feature: table.init (bulk-memory extension). \
+                     This operation is not supported in Udon assembly. \
+                     Mitigation: Recompile your WebAssembly module without the bulk-memory proposal enabled."
+                );
+            }
+            Operator::ElemDrop { .. } => {
+                bail!(
+                    "Unsupported WebAssembly feature: elem.drop (bulk-memory extension). \
+                     This operation is not supported in Udon assembly. \
+                     Mitigation: Recompile your WebAssembly module without the bulk-memory proposal enabled."
+                );
+            }
+            // Other unsupported features
             _ => {
                 info!("Unhandled operator in {}: {:?}", func_name, op);
+                bail!(
+                    "Unsupported WebAssembly operator: {:?}. \
+                     This operation is not yet supported in Udon assembly translation.",
+                    op
+                );
             }
         }
 
@@ -405,52 +478,62 @@ impl WasmTranslationState {
     }
 }
 
+/// Public API: Translate WASM to Uasm and extract import metadata
+pub fn translate_with_imports(
+    parsed_data: &ParsedData<wasmparser::Payload<'_>>,
+) -> anyhow::Result<(Uasm, Vec<(String, String)>)> {
+    let mut state = WasmTranslationState::new();
+    let mut code_entry_index = 0;
+
+    // Collect all payloads into a vector first (to reverse the order)
+    let mut payloads = Vec::new();
+    let mut current_opt = Some(parsed_data);
+    while let Some(current) = current_opt {
+        payloads.push(current);
+        current_opt = current.get_next();
+    }
+
+    // Reverse to process in correct order (oldest first)
+    payloads.reverse();
+
+    // Process all payloads
+    for payload_data in payloads {
+        let payload = payload_data.get_data();
+        match payload {
+            wasmparser::Payload::ImportSection(import_section) => {
+                state.process_import_section(import_section)?;
+            }
+            wasmparser::Payload::FunctionSection(function_section) => {
+                state.process_function_section(function_section)?;
+            }
+            wasmparser::Payload::MemorySection(memory_section) => {
+                state.process_memory_section(memory_section)?;
+            }
+            wasmparser::Payload::ExportSection(export_section) => {
+                state.process_export_section(export_section)?;
+            }
+            wasmparser::Payload::CodeSectionStart { .. } => {
+                // Code section start - generate the _start function before processing code entries
+                state.generate_start_function()?;
+            }
+            wasmparser::Payload::CodeSectionEntry(body) => {
+                state.process_code_section_entry(code_entry_index, body)?;
+                code_entry_index += 1;
+            }
+            _ => {
+                // Ignore other sections for now
+            }
+        }
+    }
+
+    state.finalize()
+}
+
 impl TryInto<Uasm> for ParsedData<wasmparser::Payload<'_>> {
     type Error = anyhow::Error;
 
     fn try_into(self) -> Result<Uasm, Self::Error> {
-        let mut state = WasmTranslationState::new();
-        let mut code_entry_index = 0;
-
-        // Collect all payloads into a vector first (to reverse the order)
-        let mut payloads = Vec::new();
-        let mut current_opt = Some(&self);
-        while let Some(current) = current_opt {
-            payloads.push(current);
-            current_opt = current.get_next();
-        }
-
-        // Reverse to process in correct order (oldest first)
-        payloads.reverse();
-
-        // Process all payloads
-        for payload_data in payloads {
-            let payload = payload_data.get_data();
-            match payload {
-                wasmparser::Payload::FunctionSection(function_section) => {
-                    state.process_function_section(function_section)?;
-                }
-                wasmparser::Payload::MemorySection(memory_section) => {
-                    state.process_memory_section(memory_section)?;
-                }
-                wasmparser::Payload::ExportSection(export_section) => {
-                    state.process_export_section(export_section)?;
-                }
-                wasmparser::Payload::CodeSectionStart { .. } => {
-                    // Code section start - generate the _start function before processing code entries
-                    state.generate_start_function()?;
-                }
-                wasmparser::Payload::CodeSectionEntry(body) => {
-                    state.process_code_section_entry(code_entry_index, body)?;
-                    code_entry_index += 1;
-                }
-                _ => {
-                    // Ignore other sections for now
-                }
-            }
-        }
-
-        state.finalize()
+        translate_with_imports(&self).map(|(uasm, _imports)| uasm)
     }
 }
 
