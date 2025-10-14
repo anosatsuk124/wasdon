@@ -9,20 +9,20 @@
 
 **Purpose**: Project initialization and basic structure
 
-- [ ] T001 [Setup] Scaffold integration test harness in `tests/integration/mod.rs` so upcoming stories can register translator scenarios.
-- [ ] T002 [Setup] Record pre-change release timing for `wasm/linear_memory.wat` in `docs/perf/baseline.md` using `/usr/bin/time -f "%E" cargo run --release --bin wasdon -- wasm/linear_memory.wat --output /tmp/linear_memory.uasm`.
+- [X] T001 [Setup] Scaffold integration test harness in `tests/integration/mod.rs` so upcoming stories can register translator scenarios.
+- [X] T002 [Setup] Record pre-change release timing for `wasm/linear_memory.wat` in `docs/perf/baseline.md` using `/usr/bin/time -f "%E" cargo run --release --bin wasdon -- wasm/linear_memory.wat --output /tmp/linear_memory.uasm`.
 
 ---
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
-**Purpose**: Core infrastructure that MUST be complete before ANY user story can be implemented  
+**Purpose**: Core infrastructure that MUST be complete before ANY user story can be implemented
 **CRITICAL WARNING**: No user story work can begin until this phase is complete.
 
-- [ ] T003 [Found] Define `TranslationRun` lifecycle struct in `src/core/translation_run.rs` capturing `run_id`, `input_module`, `execution_mode`, `exit_code`, and `timing_ms`.
-- [ ] T004 [Found] Register the new translation run module in `src/core/mod.rs` and expose it through `src/lib.rs` for CLI consumers.
-- [ ] T005 [Found] Implement `CompatibilityReport` builder in `src/core/compatibility.rs` with fields for `status`, `unsupported_features`, `wasi_imports`, `warnings`, `imports_summary`, and `outputs`.
-- [ ] T006 [Found] Initialize translation run scaffolding in `src/bin/translator/main.rs` to create a `TranslationRun`, populate basic metadata, and emit a placeholder compatibility summary.
+- [X] T003 [Found] Define `TranslationRun` lifecycle struct in `src/core/translation_run.rs` capturing `run_id`, `input_module`, `execution_mode`, `exit_code`, and `timing_ms`.
+- [X] T004 [Found] Register the new translation run module in `src/core/mod.rs` and expose it through `src/lib.rs` for CLI consumers.
+- [X] T005 [Found] Implement `CompatibilityReport` builder in `src/core/compatibility.rs` with fields for `status`, `unsupported_features`, `wasi_imports`, `warnings`, `imports_summary`, and `outputs`.
+- [X] T006 [Found] Initialize translation run scaffolding in `src/bin/translator/main.rs` to create a `TranslationRun`, populate basic metadata, and emit a placeholder compatibility summary.
 
 **Checkpoint**: Foundation ready – user story implementation can now begin in parallel.
 

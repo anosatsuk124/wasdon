@@ -1,10 +1,24 @@
-use std::{fs::File, io::Read};
+use std::{
+    fs::File,
+    io::Read,
+    path::Path,
+    time::Instant,
+};
 
-use wasdon::{core::InterpretableAs, udon::uasm::Uasm};
+use wasdon::{
+    core::{
+        compatibility::{CompatibilityReport, ReportStatus},
+        translation_run::{ExecutionMode, TranslationRun},
+        InterpretableAs,
+    },
+    udon::uasm::Uasm,
+};
 
 fn main() -> anyhow::Result<()> {
     #[cfg(feature = "std")]
     drop(env_logger::try_init());
+
+    let start_time = Instant::now();
 
     log::info!("Starting translator");
 
@@ -14,26 +28,76 @@ fn main() -> anyhow::Result<()> {
         .get(1)
         .ok_or_else(|| anyhow::anyhow!("No input file specified"))?;
 
+    // Detect execution mode from file extension
+    let execution_mode = if input_wasm.ends_with(".wat") {
+        ExecutionMode::Text
+    } else {
+        ExecutionMode::Binary
+    };
+
+    // Generate a simple run ID based on timestamp
+    let run_id = format!("run-{}", start_time.elapsed().as_micros());
+
+    // Initialize translation run
+    let mut translation_run = TranslationRun::new(run_id.clone(), execution_mode);
+    translation_run.start_processing();
+
+    log::info!("Translation run ID: {}", run_id);
+    log::info!("Execution mode: {:?}", execution_mode);
+
+    // Read input file
     let mut wasm = Vec::new();
     File::open(input_wasm)
-        .unwrap()
+        .map_err(|e| anyhow::anyhow!("Failed to open input file: {}", e))?
         .read_to_end(&mut wasm)
-        .unwrap();
+        .map_err(|e| anyhow::anyhow!("Failed to read input file: {}", e))?;
 
     let wasm_entry = wasdon::wasm::parser::WasmEntry::new(wasm.as_slice(), 0);
-
     let mut wasm_parser = wasdon::wasm::parser::WasmParser::from(wasm_entry);
 
     log::info!("data: {:x?}", &wasm);
     log::info!("data size: {:?}", &wasm.len());
 
-    let mut parsed_data = wasm_parser.parse_all()?;
+    // Parse and translate
+    let result = (|| {
+        let mut parsed_data = wasm_parser.parse_all()
+            .map_err(|e| anyhow::anyhow!("Failed to parse wasm file: {}", e))?;
 
-    log::info!("{:?}", &parsed_data);
+        log::info!("{:?}", &parsed_data);
 
-    let uasm_units = parsed_data.interpret_all()?;
+        let uasm_units = parsed_data.interpret_all()?;
 
-    log::info!("Units<Uasm>: {:?}", &uasm_units);
+        log::info!("Units<Uasm>: {:?}", &uasm_units);
 
-    Ok(())
+        Ok::<_, anyhow::Error>(())
+    })();
+
+    // Record timing
+    let elapsed_ms = start_time.elapsed().as_millis() as u64;
+    translation_run.record_timing(elapsed_ms);
+
+    // Create compatibility report
+    let mut report = match result {
+        Ok(_) => {
+            translation_run.mark_success();
+            CompatibilityReport::new(ReportStatus::Success, elapsed_ms)
+        }
+        Err(e) => {
+            // For now, treat all errors as validation failures
+            // Later we'll distinguish between validation and internal errors
+            translation_run.mark_validation_failure();
+            let mut report = CompatibilityReport::new(ReportStatus::ValidationFailure, elapsed_ms);
+            report.add_unsupported_feature(format!("Parse error: {}", e));
+            report
+        }
+    };
+
+    report.validate();
+    translation_run.finalize();
+
+    // Print compatibility report
+    eprintln!("{}", report.format_report());
+
+    // Exit with appropriate code
+    std::process::exit(translation_run.exit_code.into())
 }

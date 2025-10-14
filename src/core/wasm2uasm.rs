@@ -9,6 +9,8 @@ use crate::udon::uasm::Uasm;
 use ::alloc::format;
 
 use ::alloc::string::String;
+use anyhow::bail;
+use log::info;
 
 impl InterpretableAs<UasmInstruction> for ParsedData<wasmparser::Operator<'_>> {
     fn interpret(&self) -> anyhow::Result<UasmInstruction> {
@@ -129,7 +131,8 @@ impl InterpretableAs<Uasm> for ParsedData<wasmparser::Payload<'_>> {
         match self.get_data() {
             Payload::GlobalSection(global_section) => interpret_global_section(global_section),
             x => {
-                unimplemented!("Unknown payload: {:?}", x)
+                log::info!("Unhandled payload: {:?}", x);
+                Ok(Uasm::default())
             }
         }
     }
