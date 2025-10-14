@@ -54,7 +54,10 @@ mod tests {
     fn test_project_root_exists() {
         let root = project_root();
         assert!(root.exists(), "Project root should exist");
-        assert!(root.join("Cargo.toml").exists(), "Cargo.toml should exist in project root");
+        assert!(
+            root.join("Cargo.toml").exists(),
+            "Cargo.toml should exist in project root"
+        );
     }
 
     #[test]

@@ -72,7 +72,7 @@ where
                 log::info!("End of payload");
                 break;
             }
-            log::info!("Update with: {:?}", &next);
+            log::info!("Update with payload");
             current = current.update(ParsedData::new(next));
             next = self.parse()?;
         }

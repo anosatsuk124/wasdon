@@ -117,12 +117,7 @@ impl CompatibilityReport {
         }
 
         // Add follow-up recommendation when WASI imports are detected
-        if self.has_wasi_imports()
-            && !self
-                .warnings
-                .iter()
-                .any(|w| w.contains("WASI"))
-        {
+        if self.has_wasi_imports() && !self.warnings.iter().any(|w| w.contains("WASI")) {
             self.add_warning(
                 "WASI imports detected. Consider reviewing docs/wasi-roadmap.md for future support plans.".to_string(),
             );
@@ -163,7 +158,11 @@ impl CompatibilityReport {
         if !self.imports_summary.is_empty() {
             report.push_str("Imports Summary:\n");
             for (module, functions) in &self.imports_summary {
-                report.push_str(&alloc::format!("  {}: {} function(s)\n", module, functions.len()));
+                report.push_str(&alloc::format!(
+                    "  {}: {} function(s)\n",
+                    module,
+                    functions.len()
+                ));
             }
             report.push('\n');
         }

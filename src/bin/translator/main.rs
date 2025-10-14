@@ -1,7 +1,7 @@
 use std::{
     fs::File,
-    io::Read,
-    path::Path,
+    io::{Read, Write},
+    path::PathBuf,
     time::Instant,
 };
 
@@ -9,7 +9,6 @@ use wasdon::{
     core::{
         compatibility::{CompatibilityReport, ReportStatus},
         translation_run::{ExecutionMode, TranslationRun},
-        InterpretableAs,
     },
     udon::uasm::Uasm,
 };
@@ -27,6 +26,14 @@ fn main() -> anyhow::Result<()> {
     let input_wasm = args
         .get(1)
         .ok_or_else(|| anyhow::anyhow!("No input file specified"))?;
+
+    // Parse --output flag if present
+    let output_path: Option<PathBuf> =
+        if let Some(idx) = args.iter().position(|arg| arg == "--output") {
+            args.get(idx + 1).map(|s| PathBuf::from(s))
+        } else {
+            None
+        };
 
     // Detect execution mode from file extension
     let execution_mode = if input_wasm.ends_with(".wat") {
@@ -60,14 +67,29 @@ fn main() -> anyhow::Result<()> {
 
     // Parse and translate
     let result = (|| {
-        let mut parsed_data = wasm_parser.parse_all()
+        let parsed_data = wasm_parser
+            .parse_all()
             .map_err(|e| anyhow::anyhow!("Failed to parse wasm file: {}", e))?;
 
         log::info!("{:?}", &parsed_data);
 
-        let uasm_units = parsed_data.interpret_all()?;
+        let uasm: Uasm = parsed_data.try_into()?;
 
-        log::info!("Units<Uasm>: {:?}", &uasm_units);
+        log::info!("Uasm generated");
+
+        let uasm_string = uasm.to_string();
+
+        // Write to file if --output specified, otherwise print to stdout
+        if let Some(path) = &output_path {
+            let mut file = File::create(path)
+                .map_err(|e| anyhow::anyhow!("Failed to create output file: {}", e))?;
+            file.write_all(uasm_string.as_bytes())
+                .map_err(|e| anyhow::anyhow!("Failed to write output file: {}", e))?;
+            log::info!("Output written to: {}", path.display());
+        } else {
+            // Print the generated UASM to stdout
+            println!("{}", uasm_string);
+        }
 
         Ok::<_, anyhow::Error>(())
     })();
@@ -80,7 +102,12 @@ fn main() -> anyhow::Result<()> {
     let mut report = match result {
         Ok(_) => {
             translation_run.mark_success();
-            CompatibilityReport::new(ReportStatus::Success, elapsed_ms)
+            let mut report = CompatibilityReport::new(ReportStatus::Success, elapsed_ms);
+            // Add output path to the report if specified
+            if let Some(path) = &output_path {
+                report.add_output("uasm".to_string(), path.display().to_string());
+            }
+            report
         }
         Err(e) => {
             // For now, treat all errors as validation failures

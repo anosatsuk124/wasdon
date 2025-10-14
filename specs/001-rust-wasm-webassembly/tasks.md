@@ -35,19 +35,19 @@
 
 ### Tests for User Story 1 (write first; ensure they fail before implementation)
 
-- [ ] T007 [P] [US1] Add `wasm/core_alloc_minimal.wat` and compiled `wasm/core_alloc_minimal.wasm` fixture covering the minimal core/alloc module.
-- [ ] T008 [P] [US1] Commit baseline golden output `uasm/core_alloc_minimal.uasm` capturing expected `_stack` allocation and constructor sequences.
-- [ ] T009 [P] [US1] Add failing integration test `tests/integration/translator_core_alloc.rs` asserting the translator output matches `uasm/core_alloc_minimal.uasm`.
-- [ ] T010 [P] [US1] Extend `#[cfg(test)]` coverage in `src/core/wasm2uasm.rs` to exercise i32 load/store translation against in-memory fixtures.
+- [X] T007 [P] [US1] Add `wasm/core_alloc_minimal.wat` and compiled `wasm/core_alloc_minimal.wasm` fixture covering the minimal core/alloc module.
+- [X] T008 [P] [US1] Commit baseline golden output `uasm/core_alloc_minimal.uasm` capturing expected `_stack` allocation and constructor sequences.
+- [X] T009 [P] [US1] Add failing integration test `tests/integration/translator_core_alloc.rs` asserting the translator output matches `uasm/core_alloc_minimal.uasm`.
+- [X] T010 [P] [US1] Extend `#[cfg(test)]` coverage in `src/core/wasm2uasm.rs` to exercise i32 load/store translation against in-memory fixtures.
 
 ### Implementation for User Story 1
 
-- [ ] T011 [US1] Update `src/wasm/parser.rs` to surface linear memory sections and operator streams required for core/alloc translation.
-- [ ] T012 [US1] Enhance `src/core/wasm2uasm.rs` to emit deterministic Udon units for memory operations that mirror `uasm/core_alloc_minimal.uasm`.
-- [ ] T013 [US1] Extend `src/udon/uasm/data.rs` and `src/udon/uasm/codegen.rs` to allocate `_stack` data entries and generate constructor/set/get extern calls.
-- [ ] T014 [US1] Implement a `--output` flag in `src/bin/translator/main.rs` to write `.uasm` files while preserving deterministic ordering.
-- [ ] T015 [US1] Populate `TranslationRun.output_artifact` and enrich `CompatibilityReport` serialization so CLI runs emit data/code metadata.
-- [ ] T016 [P] [US1] Update `specs/001-rust-wasm-webassembly/quickstart.md` with the `core_alloc_minimal` workflow and diff verification steps.
+- [X] T011 [US1] Update `src/wasm/parser.rs` to surface linear memory sections and operator streams required for core/alloc translation.
+- [X] T012 [US1] Enhance `src/core/wasm2uasm.rs` to emit deterministic Udon units for memory operations that mirror `uasm/core_alloc_minimal.uasm`.
+- [X] T013 [US1] Extend `src/udon/uasm/data.rs` and `src/udon/uasm/codegen.rs` to allocate `_stack` data entries and generate constructor/set/get extern calls.
+- [X] T014 [US1] Implement a `--output` flag in `src/bin/translator/main.rs` to write `.uasm` files while preserving deterministic ordering.
+- [X] T015 [US1] Populate `TranslationRun.output_artifact` and enrich `CompatibilityReport` serialization so CLI runs emit data/code metadata.
+- [X] T016 [P] [US1] Update `specs/001-rust-wasm-webassembly/quickstart.md` with the `core_alloc_minimal` workflow and diff verification steps.
 
 **Checkpoint**: User Story 1 complete – deterministic translation golden passes and CLI supports `--output`.
 
