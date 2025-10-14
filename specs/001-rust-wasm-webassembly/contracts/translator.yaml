@@ -1,0 +1,203 @@
+openapi: 3.0.3
+info:
+  title: Wasdon Translator API (Conceptual Contract)
+  version: 1.0.0
+  description: >-
+    Conceptual contract mirroring the CLI behavior for translating WebAssembly modules
+    into Udon Assembly. Serves as a requirements artifact for CLI argument handling
+    and output semantics during implementation planning.
+servers:
+  - url: https://cli.local
+paths:
+  /translate:
+    post:
+      summary: Translate a WebAssembly module into Udon Assembly
+      operationId: translateModule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TranslationRequest'
+      responses:
+        '200':
+          description: Translation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TranslationResponse'
+        '422':
+          description: Unsupported feature or validation failure (maps to exit code 2)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationFailure'
+        '500':
+          description: Unexpected internal error (maps to exit code 1)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalError'
+  /translate/{runId}/report:
+    get:
+      summary: Retrieve compatibility report for a prior run
+      operationId: getCompatibilityReport
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Compatibility report ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompatibilityReport'
+        '404':
+          description: Run identifier not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFound'
+components:
+  schemas:
+    TranslationRequest:
+      type: object
+      required: [inputPath]
+      properties:
+        inputPath:
+          type: string
+          description: Absolute path to `.wasm` or `.wat` input file.
+        outputPath:
+          type: string
+          description: Optional absolute path for the generated `.uasm`; defaults to stdout when omitted.
+        formatHint:
+          type: string
+          enum: [binary, text]
+          description: Optional override when file extension is ambiguous.
+    TranslationResponse:
+      type: object
+      required: [runId, exitCode, artifact]
+      properties:
+        runId:
+          type: string
+        exitCode:
+          type: integer
+          enum: [0]
+        artifact:
+          $ref: '#/components/schemas/UdonAssemblyArtifact'
+        compatibilityReport:
+          $ref: '#/components/schemas/CompatibilityReport'
+    ValidationFailure:
+      type: object
+      required: [runId, exitCode, compatibilityReport]
+      properties:
+        runId:
+          type: string
+        exitCode:
+          type: integer
+          enum: [2]
+        compatibilityReport:
+          $ref: '#/components/schemas/CompatibilityReport'
+    InternalError:
+      type: object
+      required: [runId, exitCode, message]
+      properties:
+        runId:
+          type: string
+        exitCode:
+          type: integer
+          enum: [1]
+        message:
+          type: string
+          description: Non-user-actionable failure summary.
+    CompatibilityReport:
+      type: object
+      required: [status, timingMs, importsSummary]
+      properties:
+        status:
+          type: string
+          enum: [success, validation_failure, internal_error]
+        timingMs:
+          type: integer
+        wasiImports:
+          type: array
+          items:
+            type: string
+        unsupportedFeatures:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        importsSummary:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        outputs:
+          type: object
+          additionalProperties:
+            type: string
+    UdonAssemblyArtifact:
+      type: object
+      required: [dataSection, codeSection, serialized]
+      properties:
+        dataSection:
+          type: array
+          items:
+            $ref: '#/components/schemas/UdonVariable'
+        codeSection:
+          type: array
+          items:
+            $ref: '#/components/schemas/UdonBlock'
+        serialized:
+          type: string
+          description: Deterministic `.uasm` text content.
+    UdonVariable:
+      type: object
+      required: [name, type, initialValue]
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum: [SystemObjectArray, SystemInt32, SystemObject]
+        initialValue:
+          oneOf:
+            - type: string
+            - type: integer
+            - type: 'null'
+    UdonBlock:
+      type: object
+      required: [label, instructions, exported]
+      properties:
+        label:
+          type: string
+        exported:
+          type: boolean
+        instructions:
+          type: array
+          items:
+            $ref: '#/components/schemas/UdonInstruction'
+    UdonInstruction:
+      type: object
+      required: [opcode]
+      properties:
+        opcode:
+          type: string
+          enum: [PUSH, POP, EXTERN, JUMP, JUMP_IF_FALSE, JUMP_INDIRECT, COPY]
+        operand:
+          type: string
+          nullable: true
+    NotFound:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
