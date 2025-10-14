@@ -1,4 +1,5 @@
-use ::alloc::string::String;
+use alloc::string::{String, ToString};
+use log::info;
 
 use crate::core::{InterpretableAs, Units};
 
@@ -9,7 +10,8 @@ impl Units<Uasm> {
         let mut code = String::new();
 
         for unit in self.iter() {
-            // code.push_str(&unit.codegen()?);
+            log::info!("Generating code for unit: {:?}", unit);
+            code.push_str(&unit.to_string());
         }
 
         Ok(code)

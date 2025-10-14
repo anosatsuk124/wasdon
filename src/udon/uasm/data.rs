@@ -20,34 +20,18 @@ pub struct Uasm {
 impl ToString for Uasm {
     fn to_string(&self) -> String {
         let mut code = String::new();
-        let data_section = if let Some(data_section) = &self.data_section {
-            format!(
-                r#"
-            .data_start
-            {}
-            .data_end
-            "#,
-                data_section.to_string()
-            )
-        } else {
-            String::new()
-        };
 
-        let code_section = if let Some(code_section) = &self.code_section {
-            format!(
-                r#"
-            .code_start
-            {}
-            .code_end
-            "#,
-                code_section.to_string()
-            )
-        } else {
-            String::new()
-        };
+        if let Some(data_section) = &self.data_section {
+            code.push_str(".data_start\n");
+            code.push_str(&data_section.to_string());
+            code.push_str(".data_end\n");
+        }
 
-        code.push_str(data_section.as_str());
-        code.push_str(code_section.as_str());
+        if let Some(code_section) = &self.code_section {
+            code.push_str("\n.code_start\n");
+            code.push_str(&code_section.to_string());
+            code.push_str(".code_end\n");
+        }
 
         code
     }
@@ -87,39 +71,36 @@ impl ToString for UasmCodeSection {
         match self {
             UasmCodeSection::Export(code_section) => {
                 let mut code = String::new();
-                for (label, block) in code_section.0.iter() {
-                    let label = label.to_string();
-                    code.push_str(
-                        format!(
-                            r#"
-                        .export {}
-                        {}:
-                            {}
-                        "#,
-                            &label,
-                            &label,
-                            block.to_string()
-                        )
-                        .as_str(),
-                    );
+                let entries: Vec<_> = code_section.iter_ordered().collect();
+                for (i, (label, block)) in entries.iter().enumerate() {
+                    let label_str = label.to_string();
+                    code.push_str("  .export ");
+                    code.push_str(&label_str);
+                    code.push_str("\n");
+                    code.push_str("  ");
+                    code.push_str(&label_str);
+                    code.push_str(":\n");
+                    code.push_str(&block.to_string());
+                    // Don't add trailing newline after the last block
+                    if i < entries.len() - 1 {
+                        code.push_str("\n");
+                    }
                 }
 
                 code
             }
             UasmCodeSection::NoExport(code_section) => {
                 let mut code = String::new();
-                for (label, block) in code_section.0.iter() {
-                    code.push_str(
-                        format!(
-                            r#"
-                        {}:
-                            {}
-                        "#,
-                            label.to_string(),
-                            block.to_string()
-                        )
-                        .as_str(),
-                    );
+                let entries: Vec<_> = code_section.iter_ordered().collect();
+                for (i, (label, block)) in entries.iter().enumerate() {
+                    code.push_str("  ");
+                    code.push_str(&label.to_string());
+                    code.push_str(":\n");
+                    code.push_str(&block.to_string());
+                    // Don't add trailing newline after the last block
+                    if i < entries.len() - 1 {
+                        code.push_str("\n");
+                    }
                 }
 
                 code
@@ -129,21 +110,36 @@ impl ToString for UasmCodeSection {
 }
 
 /// the map of code labels and their code blocks
-#[derive(Debug)]
-pub struct UasmCode(HashMap<UasmCodeLabel, UasmCodeBlock>);
+#[derive(Debug, Default)]
+pub struct UasmCode {
+    blocks: HashMap<UasmCodeLabel, UasmCodeBlock>,
+    order: Vec<UasmCodeLabel>, // Track insertion order
+}
 
 impl UasmCode {
     pub fn new() -> UasmCode {
-        UasmCode(HashMap::new())
+        UasmCode {
+            blocks: HashMap::new(),
+            order: Vec::new(),
+        }
     }
 
     /// insert a code block with a label
     pub fn set_block_with_label(&mut self, label: UasmCodeLabel, block: UasmCodeBlock) {
-        self.0.insert(label, block);
+        if !self.blocks.contains_key(&label) {
+            self.order.push(label.clone());
+        }
+        self.blocks.insert(label, block);
     }
 
     pub fn get_block_with_label(&self, label: &UasmCodeLabel) -> Option<&UasmCodeBlock> {
-        self.0.get(label)
+        self.blocks.get(label)
+    }
+
+    pub fn iter_ordered(&self) -> impl Iterator<Item = (&UasmCodeLabel, &UasmCodeBlock)> {
+        self.order
+            .iter()
+            .filter_map(move |label| self.blocks.get(label).map(|block| (label, block)))
     }
 }
 
@@ -174,8 +170,9 @@ impl ToString for UasmCodeBlock {
         let mut code = String::new();
 
         for instruction in self.instructions.iter() {
-            code.push_str("\n");
+            code.push_str("    "); // 4 spaces indentation
             code.push_str(&instruction.to_string());
+            code.push_str("\n");
         }
 
         code
@@ -248,15 +245,15 @@ impl ToString for UasmOpcode {
     fn to_string(&self) -> String {
         match self {
             &UasmOpcode::Nop => "NOP".to_string(),
-            &UasmOpcode::Push(ref var_name) => format!("PUSH,{}", var_name.to_string()),
+            &UasmOpcode::Push(ref var_name) => format!("PUSH, {}", var_name.to_string()),
             &UasmOpcode::Pop => "POP".to_string(),
-            &UasmOpcode::Jump(ref label) => format!("JUMP,{}", label.to_string()),
-            &UasmOpcode::JumpIfFalse(ref label) => format!("JUMP_IF_FALSE,{}", label.to_string()),
+            &UasmOpcode::Jump(ref label) => format!("JUMP, {}", label.to_string()),
+            &UasmOpcode::JumpIfFalse(ref label) => format!("JUMP_IF_FALSE, {}", label.to_string()),
             &UasmOpcode::JumpIndirect(ref var_name) => {
-                format!("JUMP_INDIRECT,{}", var_name.to_string())
+                format!("JUMP_INDIRECT, {}", var_name.to_string())
             }
             &UasmOpcode::Copy => "COPY".to_string(),
-            &UasmOpcode::Extern(ref name) => format!(r#"EXTERN,"{}""#, name),
+            &UasmOpcode::Extern(ref name) => format!(r#"EXTERN, "{}""#, name),
             &UasmOpcode::Annotation => unreachable!(),
         }
     }
@@ -272,15 +269,24 @@ impl ToString for UasmDataSection {
     fn to_string(&self) -> String {
         let mut code = String::new();
         for data in self.data.iter() {
-            code.push_str(format!(r#"{}"#, data.attribute.to_string(),).as_str());
-            code.push_str(
-                format!(
-                    r#"{}: {}"#,
-                    data.variable.name.to_string(),
-                    data.variable.ty.to_string()
-                )
-                .as_str(),
-            );
+            // Add attribute if present (e.g., .export)
+            let attr_str = data.attribute.to_string();
+            if !attr_str.is_empty() {
+                code.push_str(&format!("  {}\n", attr_str));
+            }
+
+            // Format: "  name: type, init_value\n"
+            code.push_str("  ");
+            code.push_str(&data.variable.name.to_string());
+            code.push_str(": ");
+            code.push_str(&data.variable.ty.to_string());
+
+            if let Some(init_val) = &data.variable.init_value {
+                code.push_str(", ");
+                code.push_str(&init_val.to_string());
+            }
+
+            code.push_str("\n");
         }
 
         code
@@ -323,11 +329,48 @@ impl UasmData {
 pub struct UasmVariable {
     pub name: UasmVarName,
     pub ty: UasmType,
+    pub init_value: Option<UasmInitValue>,
 }
 
 impl UasmVariable {
     pub fn new(name: UasmVarName, ty: UasmType) -> Self {
-        UasmVariable { name, ty }
+        UasmVariable {
+            name,
+            ty,
+            init_value: None,
+        }
+    }
+
+    pub fn with_init_value(name: UasmVarName, ty: UasmType, init_value: UasmInitValue) -> Self {
+        UasmVariable {
+            name,
+            ty,
+            init_value: Some(init_value),
+        }
+    }
+}
+
+/// Initialization value for a variable
+#[derive(Debug, Clone)]
+pub enum UasmInitValue {
+    Null,
+    Int32(i32),
+    Int64(i64),
+    Single(f32),
+    Double(f64),
+    String(String),
+}
+
+impl ToString for UasmInitValue {
+    fn to_string(&self) -> String {
+        match self {
+            UasmInitValue::Null => "null".to_string(),
+            UasmInitValue::Int32(v) => v.to_string(),
+            UasmInitValue::Int64(v) => v.to_string(),
+            UasmInitValue::Single(v) => v.to_string(),
+            UasmInitValue::Double(v) => v.to_string(),
+            UasmInitValue::String(v) => format!("\"{}\"", v),
+        }
     }
 }
 
@@ -355,6 +398,8 @@ pub enum UasmType {
     Single,
     Double,
     String,
+    ObjectArray,
+    Object,
 }
 
 impl ToString for UasmType {
@@ -365,6 +410,8 @@ impl ToString for UasmType {
             &UasmType::Single => "%SystemSingle",
             &UasmType::Double => "$SystemDouble",
             &UasmType::String => "%SystemString",
+            &UasmType::ObjectArray => "%SystemObjectArray",
+            &UasmType::Object => "%SystemObject",
         }
         .to_string()
     }

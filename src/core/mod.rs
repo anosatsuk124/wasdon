@@ -1,4 +1,6 @@
+pub mod compatibility;
 pub mod mangle;
+pub mod translation_run;
 pub mod wasm2uasm;
 
 use ::core::ops::Deref;

@@ -46,7 +46,7 @@ proc-macro2 = { workspace = true }
 quote = { workspace = true }
 syn = { workspace = true }
 wasmparser = { workspace = true }
-log = { workspace = true }
+log.workspace = true
 env_logger = { workspace = true, optional = true }
 hashbrown = { workspace = true }
 
