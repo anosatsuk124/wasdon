@@ -357,7 +357,10 @@ impl WasmTranslationState {
                 // i32.store pops: value, address (in that order from stack top)
                 // Stack layout: [... address value]
                 if self.value_stack.len() < 2 {
-                    bail!("i32.store requires 2 values on stack, found {}", self.value_stack.len());
+                    bail!(
+                        "i32.store requires 2 values on stack, found {}",
+                        self.value_stack.len()
+                    );
                 }
 
                 let value_expr = self.value_stack.pop().unwrap();
@@ -400,13 +403,13 @@ impl WasmTranslationState {
 
                 // Box the value to store
                 // PUSH, value
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new(value_expr.into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    value_expr.into(),
+                ))));
                 // PUSH, _temp_obj
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
                 // EXTERN, box
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
                     "SystemInt32.__BoxToObject__SystemInt32__SystemObject".to_string(),
@@ -414,17 +417,17 @@ impl WasmTranslationState {
 
                 // Store in memory array
                 // PUSH, _memory
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_memory".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_memory".into(),
+                ))));
                 // PUSH, _temp_obj
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
                 // PUSH, _temp_addr
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_addr".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_addr".into(),
+                ))));
                 // EXTERN, SetValue
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
                     "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
@@ -477,17 +480,17 @@ impl WasmTranslationState {
 
                 // Load from memory array
                 // PUSH, _memory
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_memory".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_memory".into(),
+                ))));
                 // PUSH, _temp_addr
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_addr".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_addr".into(),
+                ))));
                 // PUSH, _temp_obj
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
                 // EXTERN, GetValue
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
                     "SystemObjectArray.__GetValue__SystemInt32__SystemObject".to_string(),
@@ -495,13 +498,13 @@ impl WasmTranslationState {
 
                 // Unbox the value
                 // PUSH, _temp_obj
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
                 // PUSH, _result
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_result".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_result".into(),
+                ))));
                 // EXTERN, unbox
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
                     "SystemObject.__UnboxToInt32__SystemObject__SystemInt32".to_string(),
