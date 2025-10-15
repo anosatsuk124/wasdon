@@ -1,4 +1,6 @@
 pub mod compatibility;
+pub mod feature_matrix;
+pub mod feature_profile;
 pub mod mangle;
 pub mod translation_run;
 pub mod wasm2uasm;

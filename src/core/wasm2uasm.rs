@@ -1,3 +1,4 @@
+use crate::core::feature_profile::FeatureProfile;
 use crate::core::InterpretableAs;
 use crate::core::ParsedData;
 use crate::udon::uasm::data::UasmInstruction;
@@ -12,18 +13,18 @@ use ::alloc::string::{String, ToString};
 use ::alloc::vec;
 use ::alloc::vec::Vec;
 use anyhow::bail;
+use core::convert::TryFrom;
 use log::info;
 
-/// Context for translating WASM operators to UASM instructions
-#[derive(Debug, Clone)]
-struct TranslationContext {
-    current_function: String,
+#[derive(Debug, Clone, Copy)]
+pub struct TranslationOptions {
+    pub feature_profile: FeatureProfile,
 }
 
-impl TranslationContext {
-    fn new(function_name: String) -> Self {
-        TranslationContext {
-            current_function: function_name,
+impl Default for TranslationOptions {
+    fn default() -> Self {
+        Self {
+            feature_profile: FeatureProfile::default(),
         }
     }
 }
@@ -68,6 +69,8 @@ struct WasmTranslationState {
     function_count: usize,
     function_order: Vec<String>,    // Track the order of function labels
     imports: Vec<(String, String)>, // (module_name, function_name)
+    last_i32_const: Option<i32>,
+    value_stack: Vec<String>, // Track values on the virtual stack during translation
 }
 
 impl WasmTranslationState {
@@ -262,12 +265,14 @@ impl WasmTranslationState {
     }
 
     fn generate_function_body(
-        &self,
+        &mut self,
         func_name: &str,
         body: &wasmparser::FunctionBody,
     ) -> anyhow::Result<UasmCodeBlock> {
         let mut block = UasmCodeBlock::new();
         let mut reader = body.get_binary_reader();
+        self.last_i32_const = None;
+        self.value_stack.clear(); // Reset value stack for each function
 
         // Read local variable declarations
         let local_count = reader
@@ -295,7 +300,7 @@ impl WasmTranslationState {
     }
 
     fn translate_operator(
-        &self,
+        &mut self,
         func_name: &str,
         op: &wasmparser::Operator,
         block: &mut UasmCodeBlock,
@@ -307,108 +312,223 @@ impl WasmTranslationState {
                 // Do nothing
             }
             Operator::I32Const { value } => {
-                // PUSH constant - we'll need to handle this differently
-                // For now, just emit a NOP
+                self.last_i32_const = Some(*value);
+                // Push the constant value onto our virtual stack
+                self.value_stack.push(value.to_string());
             }
             Operator::GlobalGet { global_index } => {
-                if func_name == "store_value" {
-                    // This is for getting stack_ptr
-                    // PUSH, _stack_ptr
-                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                        UasmVarName::new("_stack_ptr".into()),
-                    )));
-                    // PUSH, _temp_addr
-                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                        UasmVarName::new("_temp_addr".into()),
-                    )));
-                    // COPY
-                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Copy));
-                } else if func_name == "load_value" {
-                    // PUSH, _stack_ptr
-                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                        UasmVarName::new("_stack_ptr".into()),
-                    )));
-                    // PUSH, _temp_addr
-                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                        UasmVarName::new("_temp_addr".into()),
-                    )));
-                    // COPY
-                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Copy));
-                }
+                // Get value from global variable and push to stack
+                let global_var_name = generate_variable_name(VarInfo::Global {
+                    global_index: *global_index as usize,
+                });
+
+                // For now, use _stack_ptr as the main global (index 0)
+                // In the future, we should support multiple globals properly
+                let var_name = if *global_index == 0 {
+                    "_stack_ptr"
+                } else {
+                    &global_var_name
+                };
+
+                // Push the global value onto our virtual stack
+                self.value_stack.push(var_name.to_string());
             }
-            Operator::GlobalSet { global_index } => {
+            Operator::GlobalSet { global_index: _ } => {
                 // For init function, this sets stack_ptr to 0
                 // Already handled in _start
             }
             Operator::LocalGet { local_index } => {
-                if func_name == "store_value" && *local_index == 0 {
-                    // Get the parameter $value
-                    // PUSH, _param_value
-                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                        UasmVarName::new("_param_value".into()),
-                    )));
-                    // PUSH, _temp_obj
-                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                        UasmVarName::new("_temp_obj".into()),
-                    )));
-                    // EXTERN, "SystemInt32.__BoxToObject__SystemInt32__SystemObject"
-                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                        "SystemInt32.__BoxToObject__SystemInt32__SystemObject".to_string(),
-                    )));
-                }
+                // Get local variable and push to stack
+                // For now, we use _param_value for parameter 0
+                // In the future, we should generate proper local variables
+                let var_name = if *local_index == 0 {
+                    "_param_value".to_string()
+                } else {
+                    generate_variable_name(VarInfo::Local {
+                        local_index: *local_index as usize,
+                        fn_name: func_name.to_string(),
+                    })
+                };
+
+                // Push the local value onto our virtual stack
+                self.value_stack.push(var_name);
             }
             Operator::I32Store { memarg } => {
-                if func_name == "store_value" {
-                    // PUSH, _memory
+                // i32.store pops: value, address (in that order from stack top)
+                // Stack layout: [... address value]
+                if self.value_stack.len() < 2 {
+                    bail!("i32.store requires 2 values on stack, found {}", self.value_stack.len());
+                }
+
+                let value_expr = self.value_stack.pop().unwrap();
+                let addr_expr = self.value_stack.pop().unwrap();
+                let offset = i32::try_from(memarg.offset).map_err(|_| {
+                    anyhow::anyhow!("i32.store offset {} exceeds i32 range", memarg.offset)
+                })?;
+
+                // Calculate effective address (_temp_addr = addr + offset)
+                if offset == 0 {
+                    // PUSH, addr
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                        UasmVarName::new("_memory".into()),
-                    )));
-                    // PUSH, _temp_obj
-                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                        UasmVarName::new("_temp_obj".into()),
+                        UasmVarName::new(addr_expr.into()),
                     )));
                     // PUSH, _temp_addr
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
                         UasmVarName::new("_temp_addr".into()),
                     )));
-                    // EXTERN, "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+                    // COPY
+                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Copy));
+                } else {
+                    // PUSH, addr
+                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                        UasmVarName::new(addr_expr.into()),
+                    )));
+                    // PUSH, offset
+                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                        UasmVarName::new(offset.to_string().into()),
+                    )));
+                    // PUSH, _temp_addr
+                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                        UasmVarName::new("_temp_addr".into()),
+                    )));
+                    // EXTERN, add
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                        "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+                        "SystemInt32.__op_Addition__SystemInt32_SystemInt32__SystemInt32"
                             .to_string(),
                     )));
                 }
+
+                // Box the value to store
+                // PUSH, value
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                    UasmVarName::new(value_expr.into()),
+                )));
+                // PUSH, _temp_obj
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                    UasmVarName::new("_temp_obj".into()),
+                )));
+                // EXTERN, box
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
+                    "SystemInt32.__BoxToObject__SystemInt32__SystemObject".to_string(),
+                )));
+
+                // Store in memory array
+                // PUSH, _memory
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                    UasmVarName::new("_memory".into()),
+                )));
+                // PUSH, _temp_obj
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                    UasmVarName::new("_temp_obj".into()),
+                )));
+                // PUSH, _temp_addr
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                    UasmVarName::new("_temp_addr".into()),
+                )));
+                // EXTERN, SetValue
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
+                    "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+                        .to_string(),
+                )));
             }
             Operator::I32Load { memarg } => {
-                if func_name == "load_value" {
-                    // PUSH, _memory
+                // i32.load pops: address
+                // pushes: loaded value
+                if self.value_stack.is_empty() {
+                    bail!("i32.load requires 1 value on stack");
+                }
+
+                let addr_expr = self.value_stack.pop().unwrap();
+                let offset = i32::try_from(memarg.offset).map_err(|_| {
+                    anyhow::anyhow!("i32.load offset {} exceeds i32 range", memarg.offset)
+                })?;
+
+                // Calculate effective address (_temp_addr = addr + offset)
+                if offset == 0 {
+                    // PUSH, addr
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                        UasmVarName::new("_memory".into()),
+                        UasmVarName::new(addr_expr.into()),
                     )));
                     // PUSH, _temp_addr
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
                         UasmVarName::new("_temp_addr".into()),
                     )));
-                    // PUSH, _temp_obj
+                    // COPY
+                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Copy));
+                } else {
+                    // PUSH, addr
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                        UasmVarName::new("_temp_obj".into()),
+                        UasmVarName::new(addr_expr.into()),
                     )));
-                    // EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+                    // PUSH, offset
+                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                        UasmVarName::new(offset.to_string().into()),
+                    )));
+                    // PUSH, _temp_addr
+                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                        UasmVarName::new("_temp_addr".into()),
+                    )));
+                    // EXTERN, add
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                        "SystemObjectArray.__GetValue__SystemInt32__SystemObject".to_string(),
+                        "SystemInt32.__op_Addition__SystemInt32_SystemInt32__SystemInt32"
+                            .to_string(),
                     )));
-                    // PUSH, _temp_obj
+                }
+
+                // Load from memory array
+                // PUSH, _memory
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                    UasmVarName::new("_memory".into()),
+                )));
+                // PUSH, _temp_addr
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                    UasmVarName::new("_temp_addr".into()),
+                )));
+                // PUSH, _temp_obj
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                    UasmVarName::new("_temp_obj".into()),
+                )));
+                // EXTERN, GetValue
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
+                    "SystemObjectArray.__GetValue__SystemInt32__SystemObject".to_string(),
+                )));
+
+                // Unbox the value
+                // PUSH, _temp_obj
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                    UasmVarName::new("_temp_obj".into()),
+                )));
+                // PUSH, _result
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                    UasmVarName::new("_result".into()),
+                )));
+                // EXTERN, unbox
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
+                    "SystemObject.__UnboxToInt32__SystemObject__SystemInt32".to_string(),
+                )));
+
+                // Push result onto virtual stack
+                self.value_stack.push("_result".to_string());
+            }
+            Operator::Return => {
+                // If there's a value on the stack, store it in _result
+                // WebAssembly return pops the return value from stack
+                if !self.value_stack.is_empty() {
+                    let return_value = self.value_stack.pop().unwrap();
+
+                    // PUSH, return_value
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                        UasmVarName::new("_temp_obj".into()),
+                        UasmVarName::new(return_value.into()),
                     )));
                     // PUSH, _result
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
                         UasmVarName::new("_result".into()),
                     )));
-                    // EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
-                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                        "SystemObject.__UnboxToInt32__SystemObject__SystemInt32".to_string(),
-                    )));
+                    // COPY
+                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Copy));
                 }
+                // In Udon Assembly, functions implicitly return when they reach the end
+                // No explicit RETURN instruction needed
             }
             Operator::End => {
                 // End of function/block - implicit
@@ -479,8 +599,9 @@ impl WasmTranslationState {
 }
 
 /// Public API: Translate WASM to Uasm and extract import metadata
-pub fn translate_with_imports(
+pub fn translate_with_options(
     parsed_data: &ParsedData<wasmparser::Payload<'_>>,
+    _options: &TranslationOptions,
 ) -> anyhow::Result<(Uasm, Vec<(String, String)>)> {
     let mut state = WasmTranslationState::new();
     let mut code_entry_index = 0;
@@ -527,6 +648,12 @@ pub fn translate_with_imports(
     }
 
     state.finalize()
+}
+
+pub fn translate_with_imports(
+    parsed_data: &ParsedData<wasmparser::Payload<'_>>,
+) -> anyhow::Result<(Uasm, Vec<(String, String)>)> {
+    translate_with_options(parsed_data, &TranslationOptions::default())
 }
 
 impl TryInto<Uasm> for ParsedData<wasmparser::Payload<'_>> {

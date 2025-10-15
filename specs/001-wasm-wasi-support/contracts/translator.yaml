@@ -1,0 +1,356 @@
+openapi: 3.0.3
+info:
+  title: Wasdon Translator API (Extended Planning Contract)
+  version: 2.0.0-draft
+  description: |
+    Conceptual OpenAPI contract used to reason about CLI behavior while expanding WebAssembly coverage
+    and introducing minimal WASI support. Captures new configuration surfaces (feature profiles, WASI
+    policies) and reporting endpoints required for roadmap transparency.
+servers:
+  - url: https://cli.local
+paths:
+  /translate:
+    post:
+      summary: Translate a WebAssembly module into Udon Assembly
+      operationId: translateModule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TranslationRequest'
+      responses:
+        '200':
+          description: Translation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TranslationResponse'
+        '202':
+          description: Translation accepted but downgraded due to stubbed WASI behavior
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StubbedResponse'
+        '422':
+          description: Unsupported feature or validation failure (maps to exit code 2)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationFailure'
+        '500':
+          description: Unexpected internal error (maps to exit code 1)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalError'
+  /feature-matrix:
+    get:
+      summary: Retrieve the WebAssembly feature support matrix
+      operationId: getFeatureMatrix
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [unsupported, planned, implemented, stubbed]
+      responses:
+        '200':
+          description: Matrix snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeatureMatrix'
+  /wasi/adapters:
+    get:
+      summary: List WASI host adapter implementations and support levels
+      operationId: listWasiAdapters
+      responses:
+        '200':
+          description: WASI adapter catalog
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasiAdapterCatalog'
+  /benchmarks/profiles:
+    get:
+      summary: Enumerate benchmark profiles required for performance gating
+      operationId: listBenchmarkProfiles
+      responses:
+        '200':
+          description: Benchmark profile inventory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BenchmarkProfileList'
+components:
+  schemas:
+    TranslationRequest:
+      type: object
+      required: [inputPath]
+      properties:
+        inputPath:
+          type: string
+          description: Absolute path to `.wasm` or `.wat` input file.
+        outputPath:
+          type: string
+          description: Optional absolute path for the generated `.uasm`; defaults to stdout when omitted.
+        formatHint:
+          type: string
+          enum: [binary, text]
+          description: Optional override when file extension is ambiguous.
+        featureProfile:
+          type: string
+          enum: [mvp, numeric, control_flow, full]
+          default: mvp
+          description: Requested WebAssembly feature bundle; `full` requires all entries to be `implemented`.
+        wasiPolicy:
+          type: string
+          enum: [diagnostic_only, minimal, stubbed]
+          default: diagnostic_only
+          description: Determines how WASI imports are handled during translation.
+    TranslationResponse:
+      type: object
+      required: [runId, exitCode, artifact, featureMatrix]
+      properties:
+        runId:
+          type: string
+        exitCode:
+          type: integer
+          enum: [0]
+        artifact:
+          $ref: '#/components/schemas/UdonAssemblyArtifact'
+        compatibilityReport:
+          $ref: '#/components/schemas/CompatibilityReport'
+        featureMatrix:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeatureMatrixEntry'
+    StubbedResponse:
+      type: object
+      required: [runId, exitCode, compatibilityReport, stubbedFunctions]
+      properties:
+        runId:
+          type: string
+        exitCode:
+          type: integer
+          enum: [0]
+        compatibilityReport:
+          $ref: '#/components/schemas/CompatibilityReport'
+        stubbedFunctions:
+          type: array
+          description: WASI imports executed via stub/no-op paths.
+          items:
+            type: string
+    ValidationFailure:
+      type: object
+      required: [runId, exitCode, compatibilityReport]
+      properties:
+        runId:
+          type: string
+        exitCode:
+          type: integer
+          enum: [2]
+        compatibilityReport:
+          $ref: '#/components/schemas/CompatibilityReport'
+    InternalError:
+      type: object
+      required: [runId, exitCode, message]
+      properties:
+        runId:
+          type: string
+        exitCode:
+          type: integer
+          enum: [1]
+        message:
+          type: string
+          description: Non-user-actionable failure summary.
+    CompatibilityReport:
+      type: object
+      required: [status, timingMs, importsSummary]
+      properties:
+        status:
+          type: string
+          enum: [success, validation_failure, internal_error]
+        timingMs:
+          type: integer
+        wasiImports:
+          type: array
+          items:
+            $ref: '#/components/schemas/WasiImport'
+        unsupportedFeatures:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        importsSummary:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        outputs:
+          type: object
+          additionalProperties:
+            type: string
+    FeatureMatrix:
+      type: object
+      required: [entries]
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeatureMatrixEntry'
+    FeatureMatrixEntry:
+      type: object
+      required: [featureId, category, status]
+      properties:
+        featureId:
+          type: string
+        category:
+          type: string
+          enum: [numeric, memory, table, control, reference_types, simd, exception_handling, module]
+        status:
+          type: string
+          enum: [unsupported, planned, implemented, stubbed]
+        minimumVersion:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+    WasiAdapterCatalog:
+      type: object
+      required: [adapters]
+      properties:
+        adapters:
+          type: array
+          items:
+            $ref: '#/components/schemas/WasiAdapter'
+    WasiAdapter:
+      type: object
+      required: [module, function, supportLevel]
+      properties:
+        module:
+          type: string
+        function:
+          type: string
+        supportLevel:
+          type: string
+          enum: [unsupported, diagnostic_only, minimal, full]
+        udonBinding:
+          type: string
+          nullable: true
+        returnStrategy:
+          type: string
+          enum: [ok, error_code, panic]
+        sideEffects:
+          type: array
+          items:
+            type: string
+        tests:
+          type: array
+          items:
+            type: string
+    BenchmarkProfileList:
+      type: object
+      required: [profiles]
+      properties:
+        profiles:
+          type: array
+          items:
+            $ref: '#/components/schemas/BenchmarkProfile'
+    BenchmarkProfile:
+      type: object
+      required: [profileId, workload, metric, threshold]
+      properties:
+        profileId:
+          type: string
+        workload:
+          type: string
+        metric:
+          type: string
+          enum: [wall_time, allocations, bytes_emitted]
+        threshold:
+          type: number
+          format: float
+        lastRecorded:
+          type: string
+          format: date-time
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+    WasiImport:
+      type: object
+      required: [module, function, supportLevel]
+      properties:
+        module:
+          type: string
+        function:
+          type: string
+        supportLevel:
+          type: string
+          enum: [unsupported, diagnostic_only, minimal, full]
+        handledBy:
+          type: string
+          nullable: true
+    UdonAssemblyArtifact:
+      type: object
+      required: [dataSection, codeSection, serialized]
+      properties:
+        dataSection:
+          type: array
+          items:
+            $ref: '#/components/schemas/UdonVariable'
+        codeSection:
+          type: array
+          items:
+            $ref: '#/components/schemas/UdonBlock'
+        serialized:
+          type: string
+          description: Deterministic `.uasm` text content.
+    UdonVariable:
+      type: object
+      required: [name, type, initialValue]
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum: [SystemObjectArray, SystemInt32, SystemObject, SystemBoolean, SystemSingle, SystemDouble]
+        initialValue:
+          oneOf:
+            - type: string
+            - type: integer
+            - type: boolean
+            - type: 'null'
+    UdonBlock:
+      type: object
+      required: [label, instructions, exported]
+      properties:
+        label:
+          type: string
+        exported:
+          type: boolean
+        instructions:
+          type: array
+          items:
+            $ref: '#/components/schemas/UdonInstruction'
+    UdonInstruction:
+      type: object
+      required: [opcode]
+      properties:
+        opcode:
+          type: string
+          description: Udon opcode emitted by the translator.
+        operand:
+          type: string
+          nullable: true

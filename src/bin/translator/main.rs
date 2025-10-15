@@ -2,120 +2,205 @@ use std::{
     fs::File,
     io::{Read, Write},
     path::PathBuf,
-    time::Instant,
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
-use wasdon::{
-    core::{
-        compatibility::{CompatibilityReport, ReportStatus},
-        translation_run::{ExecutionMode, TranslationRun},
-    },
-    udon::uasm::Uasm,
+use anyhow::anyhow;
+use wasdon::core::{
+    compatibility::{CompatibilityReport, ReportStatus},
+    feature_matrix,
+    feature_profile::FeatureProfile,
+    translation_run::{ExecutionMode, TranslationRun},
+    wasm2uasm,
 };
+
+#[cfg(feature = "std")]
+use wasdon::core::feature_matrix::io as feature_matrix_io;
+
+struct CliOptions {
+    input: Option<String>,
+    output: Option<PathBuf>,
+    emit_feature_matrix: Option<PathBuf>,
+    feature_profile: FeatureProfile,
+}
+
+impl CliOptions {
+    fn parse<I>(args: I) -> anyhow::Result<Self>
+    where
+        I: IntoIterator<Item = String>,
+    {
+        let mut input = None;
+        let mut output = None;
+        let mut emit_feature_matrix = None;
+        let mut feature_profile = FeatureProfile::default();
+
+        let mut iter = args.into_iter();
+        while let Some(arg) = iter.next() {
+            match arg.as_str() {
+                "--output" => {
+                    let path = iter
+                        .next()
+                        .ok_or_else(|| anyhow!("`--output` flag requires a path argument"))?;
+                    output = Some(PathBuf::from(path));
+                }
+                "--emit-feature-matrix" => {
+                    let path = iter
+                        .next()
+                        .ok_or_else(|| anyhow!("`--emit-feature-matrix` flag requires a path"))?;
+                    emit_feature_matrix = Some(PathBuf::from(path));
+                }
+                "--feature-profile" => {
+                    let value = iter
+                        .next()
+                        .ok_or_else(|| anyhow!("`--feature-profile` flag requires a value"))?;
+                    feature_profile = value
+                        .parse::<FeatureProfile>()
+                        .map_err(|e| anyhow!("Failed to parse --feature-profile: {}", e))?;
+                }
+                "--help" | "-h" => {
+                    return Err(anyhow!(
+                        "Usage: wasdon [OPTIONS] <input.wasm>\n\n  --output <PATH>\n  --emit-feature-matrix <PATH>\n  --feature-profile <mvp|numeric|control_flow|full>"
+                    ));
+                }
+                flag if flag.starts_with("--") => {
+                    return Err(anyhow!("Unknown flag `{}`", flag));
+                }
+                path => {
+                    if input.is_some() {
+                        return Err(anyhow!(
+                            "Multiple input files provided (`{}`); only one input is supported",
+                            path
+                        ));
+                    }
+                    input = Some(path.to_string());
+                }
+            }
+        }
+
+        Ok(Self {
+            input,
+            output,
+            emit_feature_matrix,
+            feature_profile,
+        })
+    }
+}
 
 fn main() -> anyhow::Result<()> {
     #[cfg(feature = "std")]
     drop(env_logger::try_init());
 
-    let start_time = Instant::now();
+    let cli = CliOptions::parse(std::env::args().skip(1))?;
+
+    if let Some(path) = &cli.emit_feature_matrix {
+        let matrix = feature_matrix::WasmFeatureMatrix::default_governance_matrix()?;
+
+        #[cfg(feature = "std")]
+        {
+            feature_matrix_io::write_matrix_to_path(&matrix, path)?;
+            log::info!("Feature matrix written to {}", path.display());
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            let _ = matrix;
+            let _ = path;
+            anyhow::bail!("feature matrix export requires compiling with the `std` feature");
+        }
+
+        if cli.input.is_none() {
+            return Ok(());
+        }
+    }
+
+    let exit_code = run_translation(&cli)?;
+    std::process::exit(exit_code);
+}
+
+fn run_translation(cli: &CliOptions) -> anyhow::Result<i32> {
+    let input_wasm = cli
+        .input
+        .as_ref()
+        .ok_or_else(|| anyhow!("No input file specified"))?;
 
     log::info!("Starting translator");
 
-    let args = std::env::args().collect::<Vec<_>>();
+    let start_time = Instant::now();
+    let run_id = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_micros()
+        .to_string();
+    let run_id = format!("run-{}", run_id);
 
-    let input_wasm = args
-        .get(1)
-        .ok_or_else(|| anyhow::anyhow!("No input file specified"))?;
-
-    // Parse --output flag if present
-    let output_path: Option<PathBuf> =
-        if let Some(idx) = args.iter().position(|arg| arg == "--output") {
-            args.get(idx + 1).map(|s| PathBuf::from(s))
-        } else {
-            None
-        };
-
-    // Detect execution mode from file extension
     let execution_mode = if input_wasm.ends_with(".wat") {
         ExecutionMode::Text
     } else {
         ExecutionMode::Binary
     };
 
-    // Generate a simple run ID based on timestamp
-    let run_id = format!("run-{}", start_time.elapsed().as_micros());
-
-    // Initialize translation run
     let mut translation_run = TranslationRun::new(run_id.clone(), execution_mode);
     translation_run.start_processing();
 
     log::info!("Translation run ID: {}", run_id);
     log::info!("Execution mode: {:?}", execution_mode);
 
-    // Read input file
     let mut wasm = Vec::new();
     File::open(input_wasm)
-        .map_err(|e| anyhow::anyhow!("Failed to open input file: {}", e))?
+        .map_err(|err| anyhow!("Failed to open input file {}: {}", input_wasm, err))?
         .read_to_end(&mut wasm)
-        .map_err(|e| anyhow::anyhow!("Failed to read input file: {}", e))?;
+        .map_err(|err| anyhow!("Failed to read input file {}: {}", input_wasm, err))?;
 
     let wasm_entry = wasdon::wasm::parser::WasmEntry::new(wasm.as_slice(), 0);
     let mut wasm_parser = wasdon::wasm::parser::WasmParser::from(wasm_entry);
 
-    log::info!("data: {:x?}", &wasm);
     log::info!("data size: {:?}", &wasm.len());
 
-    // Parse and translate
     let result = (|| {
         let parsed_data = wasm_parser
             .parse_all()
-            .map_err(|e| anyhow::anyhow!("Failed to parse wasm file: {}", e))?;
+            .map_err(|e| anyhow!("Failed to parse wasm file: {}", e))?;
 
-        log::info!("{:?}", &parsed_data);
+        log::info!("parsed payload ready");
 
-        // Use the new API to get both Uasm and imports
-        let (uasm, imports) = wasdon::core::wasm2uasm::translate_with_imports(&parsed_data)?;
+        let options = wasm2uasm::TranslationOptions {
+            feature_profile: cli.feature_profile,
+        };
+        let (uasm, imports) = wasm2uasm::translate_with_options(&parsed_data, &options)?;
 
         log::info!("Uasm generated with {} imports", imports.len());
 
         let uasm_string = uasm.to_string();
 
-        // Write to file if --output specified, otherwise print to stdout
-        if let Some(path) = &output_path {
-            let mut file = File::create(path)
-                .map_err(|e| anyhow::anyhow!("Failed to create output file: {}", e))?;
-            file.write_all(uasm_string.as_bytes())
-                .map_err(|e| anyhow::anyhow!("Failed to write output file: {}", e))?;
+        if let Some(path) = &cli.output {
+            let mut file = File::create(path).map_err(|err| {
+                anyhow!("Failed to create output file {}: {}", path.display(), err)
+            })?;
+            file.write_all(uasm_string.as_bytes()).map_err(|err| {
+                anyhow!("Failed to write output file {}: {}", path.display(), err)
+            })?;
             log::info!("Output written to: {}", path.display());
         } else {
-            // Print the generated UASM to stdout
             println!("{}", uasm_string);
         }
 
         Ok::<_, anyhow::Error>(imports)
     })();
 
-    // Record timing
     let elapsed_ms = start_time.elapsed().as_millis() as u64;
     translation_run.record_timing(elapsed_ms);
 
-    // Create compatibility report
     let mut report = match result {
         Ok(imports) => {
             translation_run.mark_success();
             let mut report = CompatibilityReport::new(ReportStatus::Success, elapsed_ms);
 
-            // Add output path to the report if specified
-            if let Some(path) = &output_path {
+            if let Some(path) = &cli.output {
                 report.add_output("uasm".to_string(), path.display().to_string());
             }
 
-            // Process imports for WASI detection and reporting
             for (module_name, function_name) in imports {
-                // Add to imports summary
                 report.add_import(module_name.clone(), function_name.clone());
 
-                // Detect WASI imports
                 if module_name.starts_with("wasi_") || module_name == "wasi" {
                     report.add_wasi_import(format!("{}::{}", module_name, function_name));
                 }
@@ -124,8 +209,6 @@ fn main() -> anyhow::Result<()> {
             report
         }
         Err(e) => {
-            // For now, treat all errors as validation failures
-            // Later we'll distinguish between validation and internal errors
             translation_run.mark_validation_failure();
             let mut report = CompatibilityReport::new(ReportStatus::ValidationFailure, elapsed_ms);
             report.add_unsupported_feature(format!("Parse error: {}", e));
@@ -136,9 +219,7 @@ fn main() -> anyhow::Result<()> {
     report.validate();
     translation_run.finalize();
 
-    // Print compatibility report
     eprintln!("{}", report.format_report());
 
-    // Exit with appropriate code
-    std::process::exit(translation_run.exit_code.into())
+    Ok(translation_run.exit_code.into())
 }

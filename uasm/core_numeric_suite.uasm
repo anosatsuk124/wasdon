@@ -1,0 +1,79 @@
+.data_start
+  _memory: %SystemObjectArray, null
+  _memory_pages: %SystemInt32, 1
+  _stack_ptr: %SystemInt32, 0
+  _param_value: %SystemInt32, 0
+  _result: %SystemInt32, 0
+  _temp_addr: %SystemInt32, 0
+  _temp_obj: %SystemObject, null
+.data_end
+
+.code_start
+  .export _start
+  _start:
+    PUSH, _memory_pages
+    PUSH, 65536
+    EXTERN, "SystemInt32.__op_Multiplication__SystemInt32_SystemInt32__SystemInt32"
+    PUSH, _memory
+    EXTERN, "SystemObjectArray.__ctor__SystemInt32__SystemObjectArray"
+    PUSH, 0
+    PUSH, _stack_ptr
+    COPY
+
+  .export store_pair
+  store_pair:
+    PUSH, _stack_ptr
+    PUSH, _temp_addr
+    COPY
+    PUSH, 1
+    PUSH, _temp_obj
+    EXTERN, "SystemInt32.__BoxToObject__SystemInt32__SystemObject"
+    PUSH, _memory
+    PUSH, _temp_obj
+    PUSH, _temp_addr
+    EXTERN, "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+    PUSH, _stack_ptr
+    PUSH, 4
+    PUSH, _temp_addr
+    EXTERN, "SystemInt32.__op_Addition__SystemInt32_SystemInt32__SystemInt32"
+    PUSH, 2
+    PUSH, _temp_obj
+    EXTERN, "SystemInt32.__BoxToObject__SystemInt32__SystemObject"
+    PUSH, _memory
+    PUSH, _temp_obj
+    PUSH, _temp_addr
+    EXTERN, "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+
+  .export load_first
+  load_first:
+    PUSH, _stack_ptr
+    PUSH, _temp_addr
+    COPY
+    PUSH, _memory
+    PUSH, _temp_addr
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _result
+    EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
+    PUSH, _result
+    PUSH, _result
+    COPY
+
+  .export load_second
+  load_second:
+    PUSH, _stack_ptr
+    PUSH, 4
+    PUSH, _temp_addr
+    EXTERN, "SystemInt32.__op_Addition__SystemInt32_SystemInt32__SystemInt32"
+    PUSH, _memory
+    PUSH, _temp_addr
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _result
+    EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
+    PUSH, _result
+    PUSH, _result
+    COPY
+.code_end
