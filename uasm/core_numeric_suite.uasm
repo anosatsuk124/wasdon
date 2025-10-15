@@ -1,4 +1,19 @@
 .data_start
+  _call_frame_sp: %SystemInt32, 0
+  _call_frame_index: %SystemInt32, 0
+  _call_arg_sp: %SystemInt32, 0
+  _call_current_base: %SystemInt32, 0
+  _call_arg_count: %SystemInt32, 0
+  _call_temp_index: %SystemInt32, 0
+  _call_resume_label: %SystemString, ""
+  _call_return_labels: %SystemObjectArray, null
+  _call_return_values: %SystemObjectArray, null
+  _call_arg_values: %SystemObjectArray, null
+  _call_arg_bases: %SystemObjectArray, null
+  _call_arg_counts: %SystemObjectArray, null
+  _call_value_stack_depths: %SystemObjectArray, null
+  _call_return_slots: %SystemObjectArray, null
+  _call_indirect_selector: %SystemInt32, 0
   _memory: %SystemObjectArray, null
   _memory_pages: %SystemInt32, 1
   _stack_ptr: %SystemInt32, 0
@@ -6,6 +21,9 @@
   _result: %SystemInt32, 0
   _temp_addr: %SystemInt32, 0
   _temp_obj: %SystemObject, null
+  _result_i64: %SystemInt64, 0
+  _temp_i64: %SystemInt64, 0
+  _result_ref: %SystemObject, null
   _wasi_param0: %SystemInt32, 0
   _wasi_param1: %SystemInt32, 0
   _wasi_param2: %SystemInt32, 0
@@ -24,9 +42,51 @@
     PUSH, 0
     PUSH, _stack_ptr
     COPY
+    PUSH, 64
+    PUSH, _call_return_labels
+    EXTERN, "SystemObjectArray.__ctor__SystemInt32__SystemObjectArray"
+    PUSH, 64
+    PUSH, _call_return_values
+    EXTERN, "SystemObjectArray.__ctor__SystemInt32__SystemObjectArray"
+    PUSH, 64
+    PUSH, _call_arg_bases
+    EXTERN, "SystemObjectArray.__ctor__SystemInt32__SystemObjectArray"
+    PUSH, 64
+    PUSH, _call_arg_counts
+    EXTERN, "SystemObjectArray.__ctor__SystemInt32__SystemObjectArray"
+    PUSH, 64
+    PUSH, _call_value_stack_depths
+    EXTERN, "SystemObjectArray.__ctor__SystemInt32__SystemObjectArray"
+    PUSH, 64
+    PUSH, _call_return_slots
+    EXTERN, "SystemObjectArray.__ctor__SystemInt32__SystemObjectArray"
+    PUSH, 256
+    PUSH, _call_arg_values
+    EXTERN, "SystemObjectArray.__ctor__SystemInt32__SystemObjectArray"
 
   .export store_pair
   store_pair:
+    PUSH, _call_frame_sp
+    PUSH, 1
+    PUSH, _call_frame_index
+    EXTERN, "SystemInt32.__op_Subtraction__SystemInt32_SystemInt32__SystemInt32"
+    PUSH, _call_arg_bases
+    PUSH, _call_frame_index
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _call_current_base
+    EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
+    PUSH, _call_arg_counts
+    PUSH, _call_frame_index
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _call_arg_count
+    EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
+    PUSH, _call_current_base
+    PUSH, _call_arg_sp
+    COPY
     PUSH, _stack_ptr
     PUSH, _temp_addr
     COPY
@@ -48,9 +108,46 @@
     PUSH, _temp_obj
     PUSH, _temp_addr
     EXTERN, "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+    PUSH, _call_frame_sp
+    PUSH, 1
+    PUSH, _call_frame_index
+    EXTERN, "SystemInt32.__op_Subtraction__SystemInt32_SystemInt32__SystemInt32"
+    PUSH, _call_return_labels
+    PUSH, _call_frame_index
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _call_resume_label
+    COPY
+    PUSH, _call_frame_sp
+    PUSH, 1
+    PUSH, _call_frame_sp
+    EXTERN, "SystemInt32.__op_Subtraction__SystemInt32_SystemInt32__SystemInt32"
+    JUMP_INDIRECT, _call_resume_label
 
   .export load_first
   load_first:
+    PUSH, _call_frame_sp
+    PUSH, 1
+    PUSH, _call_frame_index
+    EXTERN, "SystemInt32.__op_Subtraction__SystemInt32_SystemInt32__SystemInt32"
+    PUSH, _call_arg_bases
+    PUSH, _call_frame_index
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _call_current_base
+    EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
+    PUSH, _call_arg_counts
+    PUSH, _call_frame_index
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _call_arg_count
+    EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
+    PUSH, _call_current_base
+    PUSH, _call_arg_sp
+    COPY
     PUSH, _stack_ptr
     PUSH, _temp_addr
     COPY
@@ -61,12 +158,60 @@
     PUSH, _temp_obj
     PUSH, _result
     EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
+    PUSH, _call_frame_sp
+    PUSH, 1
+    PUSH, _call_frame_index
+    EXTERN, "SystemInt32.__op_Subtraction__SystemInt32_SystemInt32__SystemInt32"
+    PUSH, _call_return_slots
+    PUSH, _call_frame_index
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _call_temp_index
+    EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
     PUSH, _result
-    PUSH, _result
+    PUSH, _temp_obj
+    EXTERN, "SystemInt32.__BoxToObject__SystemInt32__SystemObject"
+    PUSH, _call_return_values
+    PUSH, _temp_obj
+    PUSH, _call_temp_index
+    EXTERN, "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+    PUSH, _call_return_labels
+    PUSH, _call_frame_index
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _call_resume_label
     COPY
+    PUSH, _call_frame_sp
+    PUSH, 1
+    PUSH, _call_frame_sp
+    EXTERN, "SystemInt32.__op_Subtraction__SystemInt32_SystemInt32__SystemInt32"
+    JUMP_INDIRECT, _call_resume_label
 
   .export load_second
   load_second:
+    PUSH, _call_frame_sp
+    PUSH, 1
+    PUSH, _call_frame_index
+    EXTERN, "SystemInt32.__op_Subtraction__SystemInt32_SystemInt32__SystemInt32"
+    PUSH, _call_arg_bases
+    PUSH, _call_frame_index
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _call_current_base
+    EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
+    PUSH, _call_arg_counts
+    PUSH, _call_frame_index
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _call_arg_count
+    EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
+    PUSH, _call_current_base
+    PUSH, _call_arg_sp
+    COPY
     PUSH, _stack_ptr
     PUSH, 4
     PUSH, _temp_addr
@@ -78,7 +223,34 @@
     PUSH, _temp_obj
     PUSH, _result
     EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
+    PUSH, _call_frame_sp
+    PUSH, 1
+    PUSH, _call_frame_index
+    EXTERN, "SystemInt32.__op_Subtraction__SystemInt32_SystemInt32__SystemInt32"
+    PUSH, _call_return_slots
+    PUSH, _call_frame_index
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _call_temp_index
+    EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
     PUSH, _result
-    PUSH, _result
+    PUSH, _temp_obj
+    EXTERN, "SystemInt32.__BoxToObject__SystemInt32__SystemObject"
+    PUSH, _call_return_values
+    PUSH, _temp_obj
+    PUSH, _call_temp_index
+    EXTERN, "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+    PUSH, _call_return_labels
+    PUSH, _call_frame_index
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _call_resume_label
     COPY
+    PUSH, _call_frame_sp
+    PUSH, 1
+    PUSH, _call_frame_sp
+    EXTERN, "SystemInt32.__op_Subtraction__SystemInt32_SystemInt32__SystemInt32"
+    JUMP_INDIRECT, _call_resume_label
 .code_end

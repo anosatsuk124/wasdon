@@ -72,17 +72,19 @@ impl ToString for UasmCodeSection {
             UasmCodeSection::Export(code_section) => {
                 let mut code = String::new();
                 let entries: Vec<_> = code_section.iter_ordered().collect();
-                for (i, (label, block)) in entries.iter().enumerate() {
+                let total = entries.len();
+                for (i, (label, block, exported)) in entries.into_iter().enumerate() {
                     let label_str = label.to_string();
-                    code.push_str("  .export ");
-                    code.push_str(&label_str);
-                    code.push_str("\n");
+                    if exported {
+                        code.push_str("  .export ");
+                        code.push_str(&label_str);
+                        code.push_str("\n");
+                    }
                     code.push_str("  ");
                     code.push_str(&label_str);
                     code.push_str(":\n");
                     code.push_str(&block.to_string());
-                    // Don't add trailing newline after the last block
-                    if i < entries.len() - 1 {
+                    if i + 1 < total {
                         code.push_str("\n");
                     }
                 }
@@ -92,13 +94,14 @@ impl ToString for UasmCodeSection {
             UasmCodeSection::NoExport(code_section) => {
                 let mut code = String::new();
                 let entries: Vec<_> = code_section.iter_ordered().collect();
-                for (i, (label, block)) in entries.iter().enumerate() {
+                let total = entries.len();
+                for (i, (label, block, _exported)) in entries.into_iter().enumerate() {
+                    let label_str = label.to_string();
                     code.push_str("  ");
-                    code.push_str(&label.to_string());
+                    code.push_str(&label_str);
                     code.push_str(":\n");
                     code.push_str(&block.to_string());
-                    // Don't add trailing newline after the last block
-                    if i < entries.len() - 1 {
+                    if i + 1 < total {
                         code.push_str("\n");
                     }
                 }
@@ -112,7 +115,7 @@ impl ToString for UasmCodeSection {
 /// the map of code labels and their code blocks
 #[derive(Debug, Default)]
 pub struct UasmCode {
-    blocks: HashMap<UasmCodeLabel, UasmCodeBlock>,
+    blocks: HashMap<UasmCodeLabel, UasmCodeEntry>,
     order: Vec<UasmCodeLabel>, // Track insertion order
 }
 
@@ -125,21 +128,36 @@ impl UasmCode {
     }
 
     /// insert a code block with a label
-    pub fn set_block_with_label(&mut self, label: UasmCodeLabel, block: UasmCodeBlock) {
+    pub fn set_block_with_label(
+        &mut self,
+        label: UasmCodeLabel,
+        block: UasmCodeBlock,
+        exported: bool,
+    ) {
         if !self.blocks.contains_key(&label) {
             self.order.push(label.clone());
         }
-        self.blocks.insert(label, block);
+        self.blocks
+            .insert(label, UasmCodeEntry::new(block, exported));
     }
 
     pub fn get_block_with_label(&self, label: &UasmCodeLabel) -> Option<&UasmCodeBlock> {
-        self.blocks.get(label)
+        self.blocks.get(label).map(|entry| &entry.block)
     }
 
-    pub fn iter_ordered(&self) -> impl Iterator<Item = (&UasmCodeLabel, &UasmCodeBlock)> {
-        self.order
-            .iter()
-            .filter_map(move |label| self.blocks.get(label).map(|block| (label, block)))
+    pub fn get_block_with_label_mut(
+        &mut self,
+        label: &UasmCodeLabel,
+    ) -> Option<&mut UasmCodeBlock> {
+        self.blocks.get_mut(label).map(|entry| &mut entry.block)
+    }
+
+    pub fn iter_ordered(&self) -> impl Iterator<Item = (&UasmCodeLabel, &UasmCodeBlock, bool)> {
+        self.order.iter().filter_map(move |label| {
+            self.blocks
+                .get(label)
+                .map(|entry| (label, &entry.block, entry.exported))
+        })
     }
 }
 
@@ -160,7 +178,7 @@ impl UasmCodeLabel {
 }
 
 /// the code block of a code section
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct UasmCodeBlock {
     instructions: Vec<UasmInstruction>,
 }
@@ -170,9 +188,17 @@ impl ToString for UasmCodeBlock {
         let mut code = String::new();
 
         for instruction in self.instructions.iter() {
-            code.push_str("    "); // 4 spaces indentation
-            code.push_str(&instruction.to_string());
-            code.push_str("\n");
+            match &instruction.opcode {
+                UasmOpcode::Label(label) => {
+                    code.push_str(&label.to_string());
+                    code.push_str(":\n");
+                }
+                _ => {
+                    code.push_str("    "); // 4 spaces indentation
+                    code.push_str(&instruction.to_string());
+                    code.push_str("\n");
+                }
+            }
         }
 
         code
@@ -232,6 +258,7 @@ pub enum UasmOpcode {
     Nop,
     Push(UasmVarName),
     Pop,
+    Label(UasmCodeLabel),
     Jump(UasmCodeLabel),
     JumpIfFalse(UasmCodeLabel),
     JumpIndirect(UasmVarName),
@@ -247,6 +274,7 @@ impl ToString for UasmOpcode {
             &UasmOpcode::Nop => "NOP".to_string(),
             &UasmOpcode::Push(ref var_name) => format!("PUSH, {}", var_name.to_string()),
             &UasmOpcode::Pop => "POP".to_string(),
+            &UasmOpcode::Label(ref label) => format!("{}:", label.to_string()),
             &UasmOpcode::Jump(ref label) => format!("JUMP, {}", label.to_string()),
             &UasmOpcode::JumpIfFalse(ref label) => format!("JUMP_IF_FALSE, {}", label.to_string()),
             &UasmOpcode::JumpIndirect(ref var_name) => {
@@ -422,11 +450,13 @@ impl TryFrom<wasmparser::ValType> for UasmType {
     fn try_from(value: wasmparser::ValType) -> Result<Self, Self::Error> {
         use wasmparser::ValType;
 
+        #[allow(unreachable_patterns)]
         let ty = match value {
             ValType::I32 => UasmType::Int32,
             ValType::I64 => UasmType::Int64,
             ValType::F32 => UasmType::Single,
             ValType::F64 => UasmType::Double,
+            ValType::FuncRef | ValType::ExternRef => UasmType::Object,
             ValType::V128 => anyhow::bail!("Unsupported type: {:?}", value), // TODO: Support V128
             _ => anyhow::bail!("Unsupported type: {:?}", value),
         };
@@ -476,5 +506,16 @@ impl ToString for UasmDataAttributeSync {
             &UasmDataAttributeSync::Smooth => "smooth",
         }
         .to_string()
+    }
+}
+#[derive(Debug, Clone)]
+struct UasmCodeEntry {
+    block: UasmCodeBlock,
+    exported: bool,
+}
+
+impl UasmCodeEntry {
+    fn new(block: UasmCodeBlock, exported: bool) -> Self {
+        Self { block, exported }
     }
 }
