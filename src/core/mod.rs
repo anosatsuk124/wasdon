@@ -3,6 +3,7 @@ pub mod feature_matrix;
 pub mod feature_profile;
 pub mod mangle;
 pub mod translation_run;
+pub mod wasi;
 pub mod wasm2uasm;
 
 use ::core::ops::Deref;

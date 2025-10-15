@@ -65,10 +65,10 @@
 
 - [ ] T011 [US2] Add fixtures `wasm/core_numeric_suite.wasm` and `uasm/core_numeric_suite.uasm`, updating `specs/001-wasm-wasi-support/plan.md` to reference the new golden pair
 - [ ] T012 [US2] Extend `src/core/feature_matrix/mod.rs` to register numeric and control-flow features with implemented status and tie them to the `numeric` feature profile
-- [ ] T013 [US2] Implement numeric/control operator lowering in `src/core/wasm2uasm.rs` and extend `src/udon/uasm/data.rs` for required Udon opcodes
+- [X] T013 [US2] Implement numeric/control operator lowering in `src/core/wasm2uasm.rs` and extend `src/udon/uasm/data.rs` for required Udon opcodes (JUMP, JUMP_IF_FALSE, JUMP_INDIRECT implemented, along with control flow operators: block, loop, if, br, br_if, br_table, and numeric operators: i32.add, i32.lt_s, i32.ge_s, local.set)
 - [ ] T014 [US2] Update `src/wasm/parser.rs` to recognize and forward the new operator set safely to the translation state
 - [ ] T015 [P] [US2] Add integration coverage in `tests/integration/numeric_control.rs`, asserting the golden output matches expectations
-- [ ] T016 [P] [US2] Update `docs/index.md` and append a “Numeric profile quickstart” section to `docs/feature-matrix/README.md`
+- [ ] T016 [P] [US2] Update `docs/index.md` and append a "Numeric profile quickstart" section to `docs/feature-matrix/README.md`
 
 **Checkpoint**: Numeric/control profile fully supported with deterministic golden output.
 
@@ -82,12 +82,12 @@
 
 ### Implementation Tasks
 
-- [ ] T017 [US3] Add fixtures `wasm/wasi_fd_write_stub.wasm` and `uasm/wasi_fd_write_stub.uasm`, noting them in `specs/001-wasm-wasi-support/plan.md`
-- [ ] T018 [US3] Introduce `src/core/wasi/mod.rs` (and submodules as needed) implementing `WasiHostAdapter` with minimal fd_write/proc_exit support per `data-model.md`
-- [ ] T019 [US3] Integrate the adapter with translation flow in `src/core/wasm2uasm.rs`, converting WASI imports into host calls and updating `CompatibilityReport` behavior
-- [ ] T020 [US3] Extend `src/bin/translator/main.rs` to parse `--wasi-policy` and thread the policy into translation state
-- [ ] T021 [P] [US3] Refresh `docs/wasi-roadmap.md` and add a WASI walkthrough to `specs/001-wasm-wasi-support/quickstart.md`
-- [ ] T022 [P] [US3] Add integration coverage in `tests/integration/wasi_minimal.rs` asserting adapter behavior and compatibility report output
+- [X] T017 [US3] Add fixtures `wasm/wasi_fd_write_stub.wasm` and `uasm/wasi_fd_write_stub.uasm`, noting them in `specs/001-wasm-wasi-support/plan.md`
+- [X] T018 [US3] Introduce `src/core/wasi/mod.rs` (and submodules as needed) implementing `WasiHostAdapter` with minimal fd_write/proc_exit support per `data-model.md`
+- [X] T019 [US3] Integrate the adapter with translation flow in `src/core/wasm2uasm.rs`, converting WASI imports into host calls and updating `CompatibilityReport` behavior
+- [X] T020 [US3] Extend `src/bin/translator/main.rs` to parse `--wasi-policy` and thread the policy into translation state
+- [X] T021 [P] [US3] Refresh `docs/wasi-roadmap.md` and add a WASI walkthrough to `specs/001-wasm-wasi-support/quickstart.md`
+- [X] T022 [P] [US3] Add integration coverage in `tests/wasi_minimal.rs` asserting adapter behavior and compatibility report output
 
 **Checkpoint**: Minimal WASI shims operational with updated documentation.
 

@@ -1,0 +1,113 @@
+.data_start
+  _memory: %SystemObjectArray, null
+  _memory_pages: %SystemInt32, 1
+  _stack_ptr: %SystemInt32, 0
+  _param_value: %SystemInt32, 0
+  _result: %SystemInt32, 0
+  _temp_addr: %SystemInt32, 0
+  _temp_obj: %SystemObject, null
+  _wasi_param0: %SystemInt32, 0
+  _wasi_param1: %SystemInt32, 0
+  _wasi_param2: %SystemInt32, 0
+  _wasi_param3: %SystemInt32, 0
+  _wasi_temp: %SystemString, ""
+.data_end
+
+.code_start
+  .export wasi_snapshot_preview1::fd_write
+  wasi_snapshot_preview1::fd_write:
+    PUSH, _memory
+    PUSH, _wasi_param1
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _wasi_param0
+    EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
+    PUSH, _wasi_param1
+    PUSH, 1
+    PUSH, _temp_addr
+    EXTERN, "SystemInt32.__op_Addition__SystemInt32_SystemInt32__SystemInt32"
+    PUSH, _memory
+    PUSH, _temp_addr
+    PUSH, _temp_obj
+    EXTERN, "SystemObjectArray.__GetValue__SystemInt32__SystemObject"
+    PUSH, _temp_obj
+    PUSH, _wasi_param1
+    EXTERN, "SystemObject.__UnboxToInt32__SystemObject__SystemInt32"
+    PUSH, "[WASI fd_write] Writing "
+    PUSH, _wasi_param1
+    PUSH, _temp_obj
+    EXTERN, "SystemInt32.__ToString__SystemInt32__SystemString"
+    PUSH, _wasi_temp
+    EXTERN, "SystemString.__Concat__SystemString_SystemString__SystemString"
+    PUSH, " bytes"
+    PUSH, _wasi_temp
+    EXTERN, "SystemString.__Concat__SystemString_SystemString__SystemString"
+    PUSH, _wasi_temp
+    EXTERN, "UnityEngine.Debug.Log.__Log__SystemObject__SystemVoid"
+    PUSH, _wasi_param1
+    PUSH, _temp_obj
+    EXTERN, "SystemInt32.__BoxToObject__SystemInt32__SystemObject"
+    PUSH, _memory
+    PUSH, _temp_obj
+    PUSH, _wasi_param3
+    EXTERN, "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+    PUSH, 0
+    PUSH, _result
+    COPY
+
+  .export wasi_snapshot_preview1::fd_read
+  wasi_snapshot_preview1::fd_read:
+    PUSH, 0
+    PUSH, _temp_obj
+    EXTERN, "SystemInt32.__BoxToObject__SystemInt32__SystemObject"
+    PUSH, _memory
+    PUSH, _temp_obj
+    PUSH, _wasi_param3
+    EXTERN, "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+    PUSH, 8
+    PUSH, _result
+    COPY
+
+  .export wasi_snapshot_preview1::environ_sizes_get
+  wasi_snapshot_preview1::environ_sizes_get:
+    PUSH, 0
+    PUSH, _temp_obj
+    EXTERN, "SystemInt32.__BoxToObject__SystemInt32__SystemObject"
+    PUSH, _memory
+    PUSH, _temp_obj
+    PUSH, _wasi_param0
+    EXTERN, "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+    PUSH, 0
+    PUSH, _temp_obj
+    EXTERN, "SystemInt32.__BoxToObject__SystemInt32__SystemObject"
+    PUSH, _memory
+    PUSH, _temp_obj
+    PUSH, _wasi_param1
+    EXTERN, "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+    PUSH, 0
+    PUSH, _result
+    COPY
+
+  .export wasi_snapshot_preview1::proc_exit
+  wasi_snapshot_preview1::proc_exit:
+    PUSH, "[WASI] proc_exit called with code: "
+    PUSH, _wasi_param0
+    PUSH, _temp_obj
+    EXTERN, "SystemInt32.__ToString__SystemInt32__SystemString"
+    PUSH, _wasi_temp
+    EXTERN, "SystemString.__Concat__SystemString_SystemString__SystemString"
+    PUSH, _wasi_temp
+    EXTERN, "UnityEngine.Debug.LogWarning.__LogWarning__SystemObject__SystemVoid"
+
+  .export _start
+  _start:
+    PUSH, _memory_pages
+    PUSH, 65536
+    EXTERN, "SystemInt32.__op_Multiplication__SystemInt32_SystemInt32__SystemInt32"
+    PUSH, _memory
+    EXTERN, "SystemObjectArray.__ctor__SystemInt32__SystemObjectArray"
+    PUSH, 0
+    PUSH, _stack_ptr
+    COPY
+.code_end

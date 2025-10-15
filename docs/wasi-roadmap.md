@@ -4,9 +4,28 @@ This document outlines the current state of WASI (WebAssembly System Interface) 
 
 ## Current Status
 
-**WASI Support: Detection Only**
+**WASI Support: Minimal Implementation (Phase 1)**
 
-The translator currently **detects** WASI imports and reports them in the compatibility report, but does **not translate** WASI functions to Udon assembly. When a WebAssembly module contains WASI imports, the translator will:
+The translator now supports minimal WASI functionality via the `--wasi-policy` flag:
+
+- **`--wasi-policy none`** (default): Detection only - imports are reported but not implemented
+- **`--wasi-policy minimal`**: Phase 1 functions (`fd_write`, `proc_exit`) are mapped to Unity logging
+
+### Minimal Policy Behavior
+
+When `--wasi-policy minimal` is specified, the translator will:
+
+1. Successfully parse and translate the entire module
+2. Map supported WASI functions to Unity/VRChat equivalents:
+   - `fd_write` → `UnityEngine.Debug.Log` (with warnings for stderr)
+   - `proc_exit` → Logs termination message
+3. Report unsupported WASI functions as diagnostic-only
+4. List all WASI imports with their support level in the compatibility report
+5. Exit with status code 0 (success) if no other errors occur
+
+### None Policy Behavior (Default)
+
+When `--wasi-policy none` or no flag is specified, the translator will:
 
 1. Successfully parse and translate non-WASI parts of the module
 2. List all detected WASI imports in the compatibility report
@@ -58,20 +77,25 @@ Based on analysis of Rust and C/C++ WebAssembly outputs, here are the most frequ
 
 ## Implementation Priorities
 
-### Phase 1: Essential I/O (High Priority)
+### Phase 1: Essential I/O ✅ **IMPLEMENTED**
 
 **Target**: Basic console output for debugging
 
-**Functions to implement:**
-- `fd_write` - Map to VRChat logging (UnityEngine.Debug.Log)
-- `proc_exit` - Graceful program termination
+**Functions implemented:**
+- ✅ `fd_write` - Mapped to VRChat logging (UnityEngine.Debug.Log)
+- ✅ `proc_exit` - Graceful program termination with logging
 
 **Use cases:**
 - `println!()` and `eprintln!()` in Rust
 - `printf()` and `fprintf(stderr, ...)` in C
 - Basic debugging output
 
-**Estimated complexity:** Medium - requires buffering and string conversion
+**Implementation status:** Complete - Available via `--wasi-policy minimal`
+
+**Known limitations:**
+- No actual file descriptor buffering
+- `fd_read` returns error code (not implemented yet)
+- `environ_sizes_get` returns error code (not implemented yet)
 
 ### Phase 2: Environment Access (Medium Priority)
 
@@ -141,11 +165,15 @@ WASI functions will be mapped to VRChat/Unity equivalents where possible:
 
 ### Compatibility Modes
 
-Future implementations may support different compatibility modes:
+The translator currently supports the following WASI policies via `--wasi-policy`:
 
-1. **Strict Mode** (default): Fail translation if WASI functions cannot be fully implemented
-2. **Stub Mode**: Replace WASI functions with no-op stubs that return appropriate error codes
-3. **Polyfill Mode**: Provide limited implementations where full support is impossible
+1. **None** (default): Detection only - WASI imports are reported but not translated
+2. **Minimal**: Phase 1 functions (`fd_write`, `proc_exit`) are implemented, others return error codes
+
+Future policies may include:
+
+3. **Full**: Complete WASI Preview 1 support (when all phases are implemented)
+4. **Custom**: Selectively enable specific WASI function groups
 
 ## Testing WASI Support
 
@@ -190,6 +218,14 @@ If you need specific WASI functionality for your project:
 - [Unity Scripting Reference](https://docs.unity3d.com/ScriptReference/)
 
 ## Changelog
+
+- **2025-10-15**: Phase 1 WASI support implemented
+  - Added `--wasi-policy` CLI flag (none|minimal)
+  - Implemented `WasiHostAdapter` framework
+  - Implemented `fd_write` mapping to Unity Debug.Log
+  - Implemented `proc_exit` with termination logging
+  - Added comprehensive unit tests for WASI module
+  - Updated compatibility reports to show support levels
 
 - **2025-10-14**: Initial roadmap created
   - WASI detection implemented

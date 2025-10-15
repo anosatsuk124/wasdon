@@ -6,6 +6,11 @@
   _result: %SystemInt32, 0
   _temp_addr: %SystemInt32, 0
   _temp_obj: %SystemObject, null
+  _wasi_param0: %SystemInt32, 0
+  _wasi_param1: %SystemInt32, 0
+  _wasi_param2: %SystemInt32, 0
+  _wasi_param3: %SystemInt32, 0
+  _wasi_temp: %SystemString, ""
 .data_end
 
 .code_start

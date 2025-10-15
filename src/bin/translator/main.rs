@@ -11,6 +11,7 @@ use wasdon::core::{
     feature_matrix,
     feature_profile::FeatureProfile,
     translation_run::{ExecutionMode, TranslationRun},
+    wasi::WasiPolicy,
     wasm2uasm,
 };
 
@@ -22,6 +23,7 @@ struct CliOptions {
     output: Option<PathBuf>,
     emit_feature_matrix: Option<PathBuf>,
     feature_profile: FeatureProfile,
+    wasi_policy: WasiPolicy,
 }
 
 impl CliOptions {
@@ -33,6 +35,7 @@ impl CliOptions {
         let mut output = None;
         let mut emit_feature_matrix = None;
         let mut feature_profile = FeatureProfile::default();
+        let mut wasi_policy = WasiPolicy::default();
 
         let mut iter = args.into_iter();
         while let Some(arg) = iter.next() {
@@ -57,9 +60,16 @@ impl CliOptions {
                         .parse::<FeatureProfile>()
                         .map_err(|e| anyhow!("Failed to parse --feature-profile: {}", e))?;
                 }
+                "--wasi-policy" => {
+                    let value = iter
+                        .next()
+                        .ok_or_else(|| anyhow!("`--wasi-policy` flag requires a value"))?;
+                    wasi_policy = WasiPolicy::from_str(&value)
+                        .ok_or_else(|| anyhow!("Invalid --wasi-policy value: {}", value))?;
+                }
                 "--help" | "-h" => {
                     return Err(anyhow!(
-                        "Usage: wasdon [OPTIONS] <input.wasm>\n\n  --output <PATH>\n  --emit-feature-matrix <PATH>\n  --feature-profile <mvp|numeric|control_flow|full>"
+                        "Usage: wasdon [OPTIONS] <input.wasm>\n\n  --output <PATH>\n  --emit-feature-matrix <PATH>\n  --feature-profile <mvp|numeric|control_flow|full>\n  --wasi-policy <none|minimal>"
                     ));
                 }
                 flag if flag.starts_with("--") => {
@@ -82,6 +92,7 @@ impl CliOptions {
             output,
             emit_feature_matrix,
             feature_profile,
+            wasi_policy,
         })
     }
 }
@@ -164,6 +175,7 @@ fn run_translation(cli: &CliOptions) -> anyhow::Result<i32> {
 
         let options = wasm2uasm::TranslationOptions {
             feature_profile: cli.feature_profile,
+            wasi_policy: cli.wasi_policy,
         };
         let (uasm, imports) = wasm2uasm::translate_with_options(&parsed_data, &options)?;
 
