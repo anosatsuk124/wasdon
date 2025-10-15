@@ -54,7 +54,8 @@ impl InterpretableAs<UasmInstruction> for ParsedData<wasmparser::Operator<'_>> {
             | Operator::GlobalSet { .. }
             | Operator::LocalGet { .. }
             | Operator::I32Store { .. }
-            | Operator::I32Load { .. } => Ok(UasmInstruction::new(UasmOpcode::Nop)),
+            | Operator::I32Load { .. }
+            | Operator::Call { .. } => Ok(UasmInstruction::new(UasmOpcode::Nop)),
             _ => {
                 bail!("Unimplemented operator: {:?}", self.get_data())
             }
@@ -74,10 +75,10 @@ enum BlockType {
 #[derive(Debug, Clone)]
 struct ControlFrame {
     block_type: BlockType,
-    label: String,        // Label to jump to when breaking
-    end_label: String,    // Label for the end of the block
+    label: String,               // Label to jump to when breaking
+    end_label: String,           // Label for the end of the block
     start_label: Option<String>, // For loops, the label to jump back to
-    block_depth: usize,   // Depth of this block (for br instructions)
+    block_depth: usize,          // Depth of this block (for br instructions)
 }
 
 /// State accumulator for translating WASM to UASM
@@ -94,7 +95,7 @@ struct WasmTranslationState {
     value_stack: Vec<String>, // Track values on the virtual stack during translation
     wasi_policy: WasiPolicy,
     control_stack: Vec<ControlFrame>, // Track nested control flow blocks
-    label_counter: usize,    // Counter for generating unique labels
+    label_counter: usize,             // Counter for generating unique labels
 }
 
 impl WasmTranslationState {
@@ -123,7 +124,13 @@ impl WasmTranslationState {
     }
 
     /// Push a control frame onto the stack
-    fn push_control_frame(&mut self, block_type: BlockType, label: String, end_label: String, start_label: Option<String>) {
+    fn push_control_frame(
+        &mut self,
+        block_type: BlockType,
+        label: String,
+        end_label: String,
+        start_label: Option<String>,
+    ) {
         let depth = self.control_stack.len();
         self.control_stack.push(ControlFrame {
             block_type,
@@ -142,11 +149,15 @@ impl WasmTranslationState {
     /// Get the label to branch to at the given depth (0 = innermost)
     fn get_branch_label(&self, depth: u32) -> anyhow::Result<String> {
         let index = self.control_stack.len().saturating_sub(1 + depth as usize);
-        self.control_stack.get(index)
+        self.control_stack
+            .get(index)
             .map(|frame| {
                 // For loops, branch to the start; for blocks/ifs, branch to the end
                 match frame.block_type {
-                    BlockType::Loop => frame.start_label.clone().unwrap_or_else(|| frame.label.clone()),
+                    BlockType::Loop => frame
+                        .start_label
+                        .clone()
+                        .unwrap_or_else(|| frame.label.clone()),
                     _ => frame.end_label.clone(),
                 }
             })
@@ -177,17 +188,15 @@ impl WasmTranslationState {
             let function_name = import.name.to_string();
 
             // Record all imports for compatibility reporting
-            self.imports.push((module_name.clone(), function_name.clone()));
+            self.imports
+                .push((module_name.clone(), function_name.clone()));
 
             // Generate stub functions for WASI imports when using minimal policy
             if (module_name.starts_with("wasi_") || module_name == "wasi")
                 && self.wasi_policy != WasiPolicy::None
             {
-                let adapter = WasiHostAdapter::for_function(
-                    &module_name,
-                    &function_name,
-                    self.wasi_policy,
-                );
+                let adapter =
+                    WasiHostAdapter::for_function(&module_name, &function_name, self.wasi_policy);
 
                 // Generate stubs for all WASI functions, not just implemented ones
                 self.generate_wasi_stub(&module_name, &function_name, &adapter)?;
@@ -222,23 +231,23 @@ impl WasmTranslationState {
 
                 // Read first iov structure (buf_ptr at iovs_ptr, buf_len at iovs_ptr+1)
                 // Get buf_ptr from memory[iovs_ptr]
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_memory".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_memory".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
                     UasmVarName::new("_wasi_param1".into()), // iovs_ptr
                 )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
                     "SystemObjectArray.__GetValue__SystemInt32__SystemObject".to_string(),
                 )));
 
                 // Unbox buf_ptr
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
                     UasmVarName::new("_wasi_param0".into()), // reuse as buf_ptr
                 )));
@@ -250,33 +259,33 @@ impl WasmTranslationState {
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
                     UasmVarName::new("_wasi_param1".into()), // iovs_ptr
                 )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("1".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_addr".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "1".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_addr".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
                     "SystemInt32.__op_Addition__SystemInt32_SystemInt32__SystemInt32".to_string(),
                 )));
 
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_memory".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_addr".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_memory".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_addr".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
                     "SystemObjectArray.__GetValue__SystemInt32__SystemObject".to_string(),
                 )));
 
                 // Unbox buf_len
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
                     UasmVarName::new("_wasi_param1".into()), // reuse as buf_len
                 )));
@@ -302,7 +311,8 @@ impl WasmTranslationState {
                         UasmVarName::new("_wasi_temp".into()),
                     )));
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                        "SystemString.__Concat__SystemString_SystemString__SystemString".to_string(),
+                        "SystemString.__Concat__SystemString_SystemString__SystemString"
+                            .to_string(),
                     )));
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
                         UasmVarName::new("\" bytes\"".into()),
@@ -311,46 +321,49 @@ impl WasmTranslationState {
                         UasmVarName::new("_wasi_temp".into()),
                     )));
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                        "SystemString.__Concat__SystemString_SystemString__SystemString".to_string(),
+                        "SystemString.__Concat__SystemString_SystemString__SystemString"
+                            .to_string(),
                     )));
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
                         UasmVarName::new("_wasi_temp".into()),
                     )));
-                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                        format!("{}.__Log__SystemObject__SystemVoid", binding),
-                    )));
+                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(format!(
+                        "{}.__Log__SystemObject__SystemVoid",
+                        binding
+                    ))));
                 }
 
                 // Write buf_len to nwritten_ptr (simulate successful write)
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
                     UasmVarName::new("_wasi_param1".into()), // buf_len
                 )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
                     "SystemInt32.__BoxToObject__SystemInt32__SystemObject".to_string(),
                 )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_memory".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_memory".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
                     UasmVarName::new("_wasi_param3".into()), // nwritten_ptr
                 )));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                    "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid".to_string(),
+                    "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+                        .to_string(),
                 )));
 
                 // Return 0 (success)
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("0".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_result".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "0".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_result".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Copy));
             }
             "fd_read" => {
@@ -358,36 +371,37 @@ impl WasmTranslationState {
                 // Not implemented - return EBADF (bad file descriptor)
 
                 // Write 0 to nread_ptr
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("0".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "0".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
                     "SystemInt32.__BoxToObject__SystemInt32__SystemObject".to_string(),
                 )));
 
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_memory".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_wasi_param3".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_memory".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_wasi_param3".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                    "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid".to_string(),
+                    "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+                        .to_string(),
                 )));
 
                 // Return 8 (EBADF - bad file descriptor)
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("8".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_result".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "8".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_result".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Copy));
             }
             "environ_sizes_get" => {
@@ -395,60 +409,62 @@ impl WasmTranslationState {
                 // Return 0 environments, 0 buffer size
 
                 // Write 0 to environ_count_ptr (_wasi_param0)
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("0".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "0".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
                     "SystemInt32.__BoxToObject__SystemInt32__SystemObject".to_string(),
                 )));
 
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_memory".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_wasi_param0".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_memory".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_wasi_param0".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                    "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid".to_string(),
+                    "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+                        .to_string(),
                 )));
 
                 // Write 0 to environ_buf_size_ptr (_wasi_param1)
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("0".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "0".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
                     "SystemInt32.__BoxToObject__SystemInt32__SystemObject".to_string(),
                 )));
 
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_memory".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_temp_obj".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_wasi_param1".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_memory".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_temp_obj".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_wasi_param1".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                    "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid".to_string(),
+                    "SystemObjectArray.__SetValue__SystemObject_SystemInt32__SystemVoid"
+                        .to_string(),
                 )));
 
                 // Return 0 (success)
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("0".into()),
-                )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_result".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "0".into(),
+                ))));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_result".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Copy));
             }
             "proc_exit" => {
@@ -476,15 +492,17 @@ impl WasmTranslationState {
                         UasmVarName::new("_wasi_temp".into()),
                     )));
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                        "SystemString.__Concat__SystemString_SystemString__SystemString".to_string(),
+                        "SystemString.__Concat__SystemString_SystemString__SystemString"
+                            .to_string(),
                     )));
                     // Log the message
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
                         UasmVarName::new("_wasi_temp".into()),
                     )));
-                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                        format!("{}.__LogWarning__SystemObject__SystemVoid", binding),
-                    )));
+                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(format!(
+                        "{}.__LogWarning__SystemObject__SystemVoid",
+                        binding
+                    ))));
                 }
 
                 // proc_exit doesn't return (in reality, execution would stop)
@@ -495,9 +513,9 @@ impl WasmTranslationState {
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
                     UasmVarName::new("52".into()), // ENOSYS
                 )));
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_result".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_result".into(),
+                ))));
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Copy));
             }
         }
@@ -991,7 +1009,7 @@ impl WasmTranslationState {
                     BlockType::Loop,
                     start_label.clone(),
                     end_label.clone(),
-                    Some(start_label.clone())
+                    Some(start_label.clone()),
                 );
 
                 // Mark the loop start position
@@ -1012,9 +1030,9 @@ impl WasmTranslationState {
                 self.push_control_frame(BlockType::If, if_label.clone(), end_label.clone(), None);
 
                 // PUSH condition value
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new(condition.into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    condition.into(),
+                ))));
 
                 // JUMP_IF_FALSE to else branch
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::JumpIfFalse(
@@ -1059,9 +1077,9 @@ impl WasmTranslationState {
 
                 // For now, we'll push the condition and use a helper variable
                 // PUSH condition
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new(condition.into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    condition.into(),
+                ))));
 
                 // We need a "JUMP_IF_TRUE" but we only have JUMP_IF_FALSE
                 // Strategy: jump to a label that jumps to target, with an else that skips
@@ -1092,7 +1110,9 @@ impl WasmTranslationState {
                 let index = self.value_stack.pop().unwrap();
 
                 // Get the table of targets
-                let table_targets: Vec<u32> = targets.targets().collect::<Result<Vec<_>, _>>()
+                let table_targets: Vec<u32> = targets
+                    .targets()
+                    .collect::<Result<Vec<_>, _>>()
                     .map_err(|e| anyhow::anyhow!("Failed to read br_table targets: {}", e))?;
                 let default_target = targets.default();
 
@@ -1118,7 +1138,8 @@ impl WasmTranslationState {
                     )));
                     // EXTERN compare (equals)
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                        "SystemInt32.__op_Equality__SystemInt32_SystemInt32__SystemBoolean".to_string(),
+                        "SystemInt32.__op_Equality__SystemInt32_SystemInt32__SystemBoolean"
+                            .to_string(),
                     )));
                     // JUMP_IF_FALSE to next check
                     block.push_instruction(&UasmInstruction::new(UasmOpcode::JumpIfFalse(
@@ -1146,17 +1167,17 @@ impl WasmTranslationState {
                 let left = self.value_stack.pop().unwrap();
 
                 // PUSH left
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new(left.into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    left.into(),
+                ))));
                 // PUSH right
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new(right.into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    right.into(),
+                ))));
                 // PUSH _result
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_result".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_result".into(),
+                ))));
                 // EXTERN less than
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
                     "SystemInt32.__op_LessThan__SystemInt32_SystemInt32__SystemBoolean".to_string(),
@@ -1173,20 +1194,21 @@ impl WasmTranslationState {
                 let left = self.value_stack.pop().unwrap();
 
                 // PUSH left
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new(left.into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    left.into(),
+                ))));
                 // PUSH right
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new(right.into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    right.into(),
+                ))));
                 // PUSH _result
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_result".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_result".into(),
+                ))));
                 // EXTERN greater than or equal
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
-                    "SystemInt32.__op_GreaterThanOrEqual__SystemInt32_SystemInt32__SystemBoolean".to_string(),
+                    "SystemInt32.__op_GreaterThanOrEqual__SystemInt32_SystemInt32__SystemBoolean"
+                        .to_string(),
                 )));
 
                 self.value_stack.push("_result".to_string());
@@ -1200,17 +1222,17 @@ impl WasmTranslationState {
                 let left = self.value_stack.pop().unwrap();
 
                 // PUSH left
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new(left.into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    left.into(),
+                ))));
                 // PUSH right
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new(right.into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    right.into(),
+                ))));
                 // PUSH _result
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new("_result".into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    "_result".into(),
+                ))));
                 // EXTERN add
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Extern(
                     "SystemInt32.__op_Addition__SystemInt32_SystemInt32__SystemInt32".to_string(),
@@ -1235,15 +1257,184 @@ impl WasmTranslationState {
                 };
 
                 // PUSH value
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new(value.into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    value.into(),
+                ))));
                 // PUSH var
-                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
-                    UasmVarName::new(var_name.into()),
-                )));
+                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(UasmVarName::new(
+                    var_name.into(),
+                ))));
                 // COPY
                 block.push_instruction(&UasmInstruction::new(UasmOpcode::Copy));
+            }
+            Operator::Call { function_index } => {
+                // Call a function by index
+                // In WASM, function indices include imports first, then module functions
+                // We need to map the function_index to either:
+                // 1. An imported function (stub or WASI)
+                // 2. A module-defined function
+
+                let total_imports = self.imports.len();
+
+                if (*function_index as usize) < total_imports {
+                    // This is a call to an imported function
+                    let (module_name, function_name) = &self.imports[*function_index as usize];
+                    let target_label = format!("{}::{}", module_name, function_name);
+
+                    // For WASI functions with parameters, we need to pop arguments from stack
+                    // and store them in the _wasi_param variables
+                    // This is a simplified implementation - in reality we'd need to handle
+                    // arbitrary parameter counts and types
+
+                    // Check if this is a WASI function that we know about
+                    let is_wasi = module_name.starts_with("wasi_") || module_name == "wasi";
+
+                    if is_wasi {
+                        // Handle WASI function calls with known signatures
+                        match function_name.as_str() {
+                            "fd_write" | "fd_read" => {
+                                // 4 parameters: fd, iovs_ptr, iovs_len, result_ptr
+                                if self.value_stack.len() < 4 {
+                                    bail!(
+                                        "call to {} requires 4 parameters on stack",
+                                        function_name
+                                    );
+                                }
+
+                                // Pop in reverse order and store in _wasi_param variables
+                                let param3 = self.value_stack.pop().unwrap();
+                                let param2 = self.value_stack.pop().unwrap();
+                                let param1 = self.value_stack.pop().unwrap();
+                                let param0 = self.value_stack.pop().unwrap();
+
+                                // Store parameters
+                                for (i, param) in
+                                    [param0, param1, param2, param3].iter().enumerate()
+                                {
+                                    block.push_instruction(&UasmInstruction::new(
+                                        UasmOpcode::Push(UasmVarName::new(param.clone().into())),
+                                    ));
+                                    block.push_instruction(&UasmInstruction::new(
+                                        UasmOpcode::Push(UasmVarName::new(
+                                            format!("_wasi_param{}", i).into(),
+                                        )),
+                                    ));
+                                    block.push_instruction(&UasmInstruction::new(UasmOpcode::Copy));
+                                }
+                            }
+                            "proc_exit" => {
+                                // 1 parameter: exit_code
+                                if self.value_stack.is_empty() {
+                                    bail!("call to proc_exit requires 1 parameter on stack");
+                                }
+
+                                let param0 = self.value_stack.pop().unwrap();
+                                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                                    UasmVarName::new(param0.into()),
+                                )));
+                                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                                    UasmVarName::new("_wasi_param0".into()),
+                                )));
+                                block.push_instruction(&UasmInstruction::new(UasmOpcode::Copy));
+                            }
+                            "environ_sizes_get" => {
+                                // 2 parameters: environ_count_ptr, environ_buf_size_ptr
+                                if self.value_stack.len() < 2 {
+                                    bail!(
+                                        "call to environ_sizes_get requires 2 parameters on stack"
+                                    );
+                                }
+
+                                let param1 = self.value_stack.pop().unwrap();
+                                let param0 = self.value_stack.pop().unwrap();
+
+                                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                                    UasmVarName::new(param0.into()),
+                                )));
+                                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                                    UasmVarName::new("_wasi_param0".into()),
+                                )));
+                                block.push_instruction(&UasmInstruction::new(UasmOpcode::Copy));
+
+                                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                                    UasmVarName::new(param1.into()),
+                                )));
+                                block.push_instruction(&UasmInstruction::new(UasmOpcode::Push(
+                                    UasmVarName::new("_wasi_param1".into()),
+                                )));
+                                block.push_instruction(&UasmInstruction::new(UasmOpcode::Copy));
+                            }
+                            _ => {
+                                // Unknown WASI function - no parameter handling needed
+                                // The stub will return ENOSYS
+                            }
+                        }
+                    } else {
+                        // Non-WASI imported function
+                        // For now, we'll just log a warning and skip the call
+                        // In a full implementation, we'd need to handle general imports
+                        info!(
+                            "Call to non-WASI imported function {}::{} (index {})",
+                            module_name, function_name, function_index
+                        );
+                    }
+
+                    // Generate JUMP_INDIRECT or direct jump to the imported function's stub
+                    // For now, we don't have JUMP_INDIRECT fully working, so we'll use
+                    // a direct JUMP to the stub label
+                    // TODO: Implement proper indirect calls with function tables
+
+                    // Note: In Udon, we can't easily do function calls with return addresses
+                    // For now, we'll inline the stub logic or use JUMP (which doesn't return)
+                    // A proper implementation would require storing return addresses and
+                    // implementing a call stack
+
+                    // For minimal support, we'll just note that the function was called
+                    // but not actually invoke it (since Udon doesn't have a call instruction)
+                    info!("Would call imported function: {}", target_label);
+
+                    // Push a result value (for functions that return values)
+                    if is_wasi
+                        && (function_name == "fd_write"
+                            || function_name == "fd_read"
+                            || function_name == "environ_sizes_get")
+                    {
+                        // These functions return i32
+                        // After the call, the result would be in _result
+                        // For now, just push 0 (success) as a placeholder
+                        self.value_stack.push("_result".to_string());
+                    }
+                } else {
+                    // This is a call to a module-defined function
+                    let module_func_index = *function_index as usize - total_imports;
+
+                    // Find the export name for this function
+                    let target_func_name = self
+                        .exports
+                        .iter()
+                        .find(|(_, idx)| *idx == *function_index)
+                        .map(|(name, _)| name.clone());
+
+                    if let Some(func_name) = target_func_name {
+                        info!(
+                            "Call to module function: {} (index {})",
+                            func_name, function_index
+                        );
+
+                        // In Udon, we can't easily implement function calls with return
+                        // For now, just note the call
+                        // A full implementation would require:
+                        // 1. A call stack to store return addresses
+                        // 2. Parameter passing mechanism
+                        // 3. Return value handling
+
+                        // Placeholder: push a dummy result
+                        self.value_stack.push("_result".to_string());
+                    } else {
+                        info!("Call to unnamed function index {}", function_index);
+                        self.value_stack.push("_result".to_string());
+                    }
+                }
             }
             // Bulk memory operations (unsupported in Udon)
             Operator::MemoryFill { .. } => {
