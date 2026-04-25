@@ -1,5 +1,8 @@
 # Wasdon
 
+> [!IMPORTANT]
+> This repo has already archived. Check the newer repo [anosatsuk124/wasdon-zig](https://github.com/anosatsuk124/wasdon-zig)
+
 Yet another WASM-compatible layer for UdonVM (to run WASM/WASI binary on VRChat).
 
 ## Current status
